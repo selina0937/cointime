@@ -1248,14 +1248,24 @@ function renderSettings(main) {
     s.sleepHour > s.wakeHour ? 24 - (s.sleepHour - s.wakeHour) : s.wakeHour - s.sleepHour;
   const totalDayCoins = Math.max(20, (24 - healthySleepHours) * 2);
 
+  const syncStatusText =
+    storage.lastSyncStatus === 'error'
+      ? `⚠️ 同步失敗 (${storage.lastSyncError || 'permission-denied'})`
+      : storage.lastSyncStatus === 'synced'
+      ? '✅ 雲端已即時同步'
+      : '跨手機／電腦自動同步中';
+
   const cloudCardHtml = cloudUser
     ? `
       <div class="setting-row">
         <div class="setting-copy">
           <div class="text-base font-bold">☁️ ${esc(cloudUser.displayName || 'Google 帳號已連線')}</div>
-          <div class="text-xs muted">${esc(cloudUser.email || '')} • 跨手機／電腦即時同步中</div>
+          <div class="text-xs muted">${esc(cloudUser.email || '')} • ${esc(syncStatusText)}</div>
         </div>
-        <button data-action="google-signout" class="btn btn-outline text-xs" style="padding:8px 13px">切換帳號／登出</button>
+        <div class="row" style="gap:6px">
+          <button data-action="force-sync" class="btn btn-subtle text-xs" style="padding:8px 10px">🔄 同步</button>
+          <button data-action="google-signout" class="btn btn-outline text-xs" style="padding:8px 11px">登出</button>
+        </div>
       </div>
     `
     : cloudAvailable
@@ -3399,6 +3409,13 @@ document.addEventListener('click', async (e) => {
       } else {
         showToast('✅ Google 帳號已連線，雲端同步中！');
       }
+      break;
+    }
+
+    case 'force-sync': {
+      const res = await storage.forceSyncNow(appState);
+      renderAll();
+      showToast(res.ok ? '✅ 雲端同步成功！手機與電腦資料已一致' : `⚠️ 同步失敗（${res.reason}）請確認 Firebase 規則已發布`);
       break;
     }
 

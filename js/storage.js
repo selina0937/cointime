@@ -26,6 +26,8 @@ class StorageManager {
     this.saveTimer = null;
     this.lastLocalWriteAt = 0;
     this.cloudWriteBlocked = false;
+    this.lastSyncStatus = 'idle'; // 'idle' | 'synced' | 'error'
+    this.lastSyncError = '';
     this.onAuthChangeCallback = null;
     this.onRemoteStateCallback = null;
     this.onSyncErrorCallback = null;
@@ -196,11 +198,34 @@ class StorageManager {
 
   _handleCloudWriteError(err) {
     console.warn('雲端存檔失敗:', err);
+    this.lastSyncStatus = 'error';
+    this.lastSyncError = err?.code || err?.message || 'unknown';
     if (err?.code === 'permission-denied') {
       this.cloudWriteBlocked = true;
       if (this.onSyncErrorCallback) {
         this.onSyncErrorCallback('permission-denied');
       }
+    }
+  }
+
+  async forceSyncNow(state) {
+    const uid = this.user?.uid;
+    if (!this.cloudReady || !uid || !this.db || !this.firebaseMods) {
+      return { ok: false, reason: '尚未登入 Google 帳號' };
+    }
+    this.cloudWriteBlocked = false;
+    this.saveLocal(state, uid, { preserveTimestamp: false });
+    const { doc, setDoc } = this.firebaseMods.fsMod;
+    const ref = doc(this.db, 'users', uid);
+    try {
+      const payload = JSON.parse(JSON.stringify(state));
+      await setDoc(ref, payload, { merge: true });
+      this.lastSyncStatus = 'synced';
+      this.lastSyncError = '';
+      return { ok: true };
+    } catch (err) {
+      this._handleCloudWriteError(err);
+      return { ok: false, reason: err?.code || err?.message || '同步失敗' };
     }
   }
 
@@ -261,6 +286,8 @@ class StorageManager {
       setDoc(ref, payload, { merge: true })
         .then(() => {
           this.cloudWriteBlocked = false;
+          this.lastSyncStatus = 'synced';
+          this.lastSyncError = '';
         })
         .catch((err) => {
           this._handleCloudWriteError(err);
