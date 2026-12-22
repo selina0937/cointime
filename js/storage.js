@@ -68,7 +68,15 @@ class StorageManager {
             ...ex
           }))
         : def.exams,
-      rewards: Array.isArray(incoming.rewards) ? incoming.rewards : def.rewards
+      rewards: Array.isArray(incoming.rewards) ? incoming.rewards : def.rewards,
+      moodVault: {
+        ...def.moodVault,
+        ...(incoming.moodVault || {}),
+        entries: incoming.moodVault?.entries || {},
+        archivedBooks: Array.isArray(incoming.moodVault?.archivedBooks)
+          ? incoming.moodVault.archivedBooks
+          : []
+      }
     };
   }
 
@@ -161,6 +169,21 @@ class StorageManager {
         return { ok: true };
       }
       return { ok: false, reason: err?.message || '登入取消或失敗' };
+    }
+  }
+
+  async reauthenticateWithGoogle() {
+    if (!this.cloudReady || !this.auth || !this.user || !this.firebaseMods) {
+      return { ok: true, localFallback: true };
+    }
+    const { GoogleAuthProvider, reauthenticateWithPopup } = this.firebaseMods.authMod;
+    const provider = new GoogleAuthProvider();
+    provider.setCustomParameters({ prompt: 'select_account' });
+    try {
+      await reauthenticateWithPopup(this.user, provider);
+      return { ok: true };
+    } catch (err) {
+      return { ok: false, reason: err?.message || 'Google 身分驗證取消或失敗' };
     }
   }
 

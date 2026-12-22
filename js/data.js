@@ -3,6 +3,7 @@
  */
 
 import { getTaiwanHoliday } from './holidays.js';
+import { HIDDEN_PALETTES } from './gamify.js';
 
 export const PALETTES = {
   day: [
@@ -167,6 +168,8 @@ export function getSubjectById(id) {
 }
 
 export function getPaletteById(mode, id) {
+  const hiddenMatch = HIDDEN_PALETTES.find((p) => p.id === id);
+  if (hiddenMatch) return hiddenMatch;
   const list = PALETTES[mode] || PALETTES.night;
   return list.find((p) => p.id === id) || list[0];
 }
@@ -262,7 +265,7 @@ export function createDefaultState() {
   const todayKey = formatDateKey();
   const midtermDate = shiftDateKey(todayKey, 14);
   return {
-    version: 2,
+    version: 3,
     updatedAt: Date.now(),
     settings: {
       mode: 'night',
@@ -270,6 +273,8 @@ export function createDefaultState() {
       fontSize: 'normal', // 'normal' (16px) | 'large' (18px) | 'xlarge' (20px)
       nickname: '',
       style: 'minimal', // 'minimal' | 'game'
+      rankTrack: 'slayer', // 'slayer' | 'arena' | 'master'
+      cheerQuotes: ['燃燒心靈吧！撐過這 15 分鐘就超帥！'],
       unlockRule: false,
       unlockRatio: 2,
       showExamTab: true,
@@ -311,7 +316,13 @@ export function createDefaultState() {
       { id: 'rew-1', title: '無罪惡感狂玩 1 小時／看一部電影', cost: 8, redeemed: 0 },
       { id: 'rew-2', title: '犒賞自己一杯喜歡的手搖飲／點心', cost: 12, redeemed: 0 }
     ],
-    spentRewardCoins: 0
+    spentRewardCoins: 0,
+    moodVault: {
+      enabled: false,
+      hint: '',
+      entries: {},
+      archivedBooks: []
+    }
   };
 }
 

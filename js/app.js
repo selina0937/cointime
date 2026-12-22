@@ -38,6 +38,15 @@ import {
   isHolidayYearLoaded,
   getLoadedHolidayYears
 } from './holidays.js';
+import {
+  RANK_TRACKS,
+  HIDDEN_PALETTES,
+  computeLevelProgress,
+  getUnlockedHiddenPalettes,
+  computeAchievements,
+  pickRandomCheerQuote
+} from './gamify.js';
+import { moodVault, MOOD_OPTIONS, getMoodMeta } from './vault.js';
 import { storage } from './storage.js';
 import { FocusTimer, formatClock } from './timer.js';
 
@@ -69,6 +78,35 @@ let sheetCountsExam = false;
 // Active Focus Timer context
 let activeTimerTaskId = null;
 let activeTimerFinishedHalf = false;
+
+// Mood Vault UI state
+let vaultActiveTab = 'write'; // 'write' | 'month' | 'year' | 'backup'
+let vaultWriteDateKey = formatDateKey();
+let vaultSelectedMood = 'calm';
+let vaultMonthKey = formatDateKey();
+let vaultPreviewDateKey = formatDateKey();
+let vaultYear = new Date().getFullYear();
+let vaultRandomPickKey = null;
+let vaultPendingMoodAfterUnlock = null;
+let vaultBioSupported = false;
+
+moodVault.setOnLock(() => {
+  const modalRoot = document.getElementById('modal-root');
+  if (modalRoot && modalRoot.dataset.modalKind === 'vault') {
+    closeModal();
+    showToast('🔒 心情樹洞已自動上鎖');
+  }
+});
+
+// 切換分頁或螢幕隱藏超過 60 秒時自動上鎖心情樹洞
+let hiddenAtTs = 0;
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) {
+    hiddenAtTs = Date.now();
+  } else if (hiddenAtTs && Date.now() - hiddenAtTs > 60000 && moodVault.isUnlocked()) {
+    moodVault.lock();
+  }
+});
 
 const focusTimer = new FocusTimer({
   onTick: (remaining) => {
@@ -139,6 +177,41 @@ function getTaskLabel(task) {
     return `${sub.icon} ${sub.name}・${task.cramSub}`;
   }
   return `${sub.icon} ${sub.name}`;
+}
+
+function getAccountScope() {
+  return cloudUser?.uid || 'guest';
+}
+
+function handleStudyCompletionFeedback(prevTotalEarned, dayObj) {
+  const { totalEarned } = computeRewardBalance(appState);
+  const track = appState.settings.rankTrack || 'slayer';
+  const before = computeLevelProgress(prevTotalEarned, track);
+  const after = computeLevelProgress(totalEarned, track);
+
+  const doneCount = (dayObj?.tasks || []).filter((t) => t.done).length;
+  const cheer = appState.settings.style === 'game' ? pickRandomCheerQuote(appState.settings) : '';
+
+  if (after.level > before.level) {
+    const newlyUnlocked = HIDDEN_PALETTES.find((p) => p.unlockLevel === after.level);
+    if (newlyUnlocked) {
+      showToast(`🎉 升級 Lv.${after.level} ${after.rankTitle}！解鎖隱藏配色「${newlyUnlocked.name}」！`);
+    } else {
+      showToast(`🎉 升級 Lv.${after.level} ${after.rankTitle}！${cheer ? ' ' + cheer : ''}`);
+    }
+    return;
+  }
+
+  if (appState.settings.style === 'game' && doneCount >= 2) {
+    showToast(`🏀 ${doneCount}x Combo！${cheer || '手感火熱，繼續保持！'}`);
+    return;
+  }
+
+  if (cheer) {
+    showToast(`✨ 金幣入袋！${cheer}`);
+  } else {
+    showToast('✨ 金幣入袋！幹得好！');
+  }
 }
 
 /* ---------- Header & Bottom Nav ---------- */
@@ -405,22 +478,63 @@ function renderToday(main) {
   let gameBanner = '';
   if (style === 'game') {
     const { totalEarned, available } = computeRewardBalance(appState);
-    const level = Math.floor(totalEarned / 10) + 1;
-    const titles = ['時間見習生', '專注旅人', '效率獵手', '金幣煉金師', '自律大師', '時間掌控者'];
-    const title = titles[Math.min(titles.length - 1, level - 1)];
+    const prog = computeLevelProgress(totalEarned, appState.settings.rankTrack || 'slayer');
     gameBanner = `
-      <section class="card card-compact row">
-        <div class="row-wrap" style="gap:8px">
-          <span class="font-bold text-sm" style="color:var(--study)">🔥 連勝 ${streak} 天</span>
-          <span class="muted text-xs">•</span>
-          <span class="text-sm font-semibold">Lv.${level} ${title}</span>
+      <section class="card card-compact stack" style="gap:8px">
+        <div class="row">
+          <div class="row-wrap" style="gap:6px">
+            <span class="font-bold text-sm" style="color:var(--study)">${prog.coinTier.icon} Lv.${prog.level} ${esc(prog.rankTitle)}</span>
+            <span class="tag" style="color:var(--study)">🔥 連勝 ${streak} 天</span>
+          </div>
+          <div class="row" style="gap:6px">
+            <button data-action="open-gamify-modal" class="pill pill-subtle" style="padding:4px 9px">🎁 圖鑑</button>
+            <button data-action="switch-tab" data-tab="report" class="tag" style="color:var(--study)">存摺 ${available}</button>
+          </div>
         </div>
-        <button data-action="switch-tab" data-tab="report" class="tag" style="color:var(--study)">
-          🎁 存摺 ${available} 枚
-        </button>
+        <div class="stack" style="gap:4px">
+          <div class="xp-bar"><div class="xp-bar-fill" style="width:${prog.progressPct}%"></div></div>
+          <div class="row text-xs muted">
+            <span>${prog.coinTier.name}・累計 ${prog.earned} 枚學習金幣</span>
+            <span>再賺 <strong style="color:var(--text)">${prog.coinsToNext}</strong> 枚升 Lv.${prog.level + 1}</span>
+          </div>
+        </div>
       </section>
     `;
   }
+
+  const vaultEnabled = Boolean(appState.moodVault?.enabled);
+  const hasTodayMoodEncrypted = Boolean(appState.moodVault?.entries?.[currentDateKey]);
+  const moodEntryCardHtml = `
+    <section class="card card-compact stack" style="gap:10px; margin-top:4px">
+      <div class="row">
+        <div>
+          <div class="text-sm font-bold">🔒 今日心情樹洞</div>
+          <div class="text-xs muted">
+            ${
+              hasTodayMoodEncrypted
+                ? '今天已留下一篇加密心情（已上鎖・外人看不見）'
+                : vaultEnabled
+                ? '念書苦悶或想吐槽？點表情寫一句（AES-256 加密上鎖）'
+                : '專屬於你的加密秘密樹洞・連後台都看不懂，未來是珍貴回憶'
+            }
+          </div>
+        </div>
+        <button data-action="open-vault" data-tab="month" class="pill pill-subtle">
+          ${vaultEnabled ? '🗝️ 打開樹洞' : '✨ 建立樹洞'}
+        </button>
+      </div>
+      <div class="mood-pill-row">
+        ${MOOD_OPTIONS.map(
+          (m) => `
+          <button data-action="quick-mood-tap" data-mood="${m.id}" class="mood-btn" title="記錄今天心情：${m.label}">
+            <span class="mood-emoji">${m.icon}</span>
+            <span>${m.label}</span>
+          </button>
+        `
+        ).join('')}
+      </div>
+    </section>
+  `;
 
   const tasksHtml = day.tasks.length
     ? day.tasks
@@ -544,6 +658,9 @@ function renderToday(main) {
 
     <!-- Task Cards -->
     <section class="stack">${tasksHtml}</section>
+
+    <!-- Encrypted Mood Vault Quick Entry (Always Locked on Today!) -->
+    ${moodEntryCardHtml}
   `;
 }
 
@@ -931,6 +1048,15 @@ function renderReport(main) {
     </section>
 
     ${rewardShopHtml}
+
+    <!-- Mood Vault History Entry -->
+    <section class="card card-compact setting-row">
+      <div class="setting-copy">
+        <div class="text-sm font-bold">🔒 加密心情回憶錄</div>
+        <div class="text-xs muted">解鎖查看整月心情月曆、年度像素牆，或匯出備份至 Google Drive</div>
+      </div>
+      <button data-action="open-vault" data-tab="year" class="btn btn-subtle text-xs" style="padding:8px 13px">🗝️ 解鎖查看</button>
+    </section>
   `;
 }
 
@@ -1109,7 +1235,11 @@ function renderExam(main) {
 /* ---------- Tab 4: Settings ---------- */
 function renderSettings(main) {
   const s = appState.settings;
-  const palettes = PALETTES[s.mode] || PALETTES.night;
+  const { totalEarned } = computeRewardBalance(appState);
+  const levelInfo = computeLevelProgress(totalEarned, s.rankTrack || 'slayer');
+  const unlockedHiddenForMode = getUnlockedHiddenPalettes(levelInfo.level, s.mode);
+  const totalUnlockedHidden = HIDDEN_PALETTES.filter((p) => levelInfo.level >= p.unlockLevel).length;
+  const palettes = [...(PALETTES[s.mode] || PALETTES.night), ...unlockedHiddenForMode];
   const healthySleepHours =
     s.sleepHour > s.wakeHour ? 24 - (s.sleepHour - s.wakeHour) : s.wakeHour - s.sleepHour;
   const totalDayCoins = Math.max(20, (24 - healthySleepHours) * 2);
@@ -1214,6 +1344,11 @@ function renderSettings(main) {
           )
           .join('')}
       </div>
+
+      <div class="row" style="padding-top:4px">
+        <span class="text-xs muted">🎁 隱藏限定護眼色：已解鎖 ${totalUnlockedHidden} / ${HIDDEN_PALETTES.length} 款</span>
+        <button data-action="open-gamify-modal" class="text-xs font-bold" style="color:var(--study)">查看解鎖圖鑑 ›</button>
+      </div>
     </section>
 
     <!-- Style & Play Rule -->
@@ -1222,13 +1357,46 @@ function renderSettings(main) {
       <div class="setting-row">
         <div class="setting-copy">
           <div class="text-sm font-bold">介面風格</div>
-          <div class="text-xs muted">極簡無干擾，或開啟連勝＋獎勵商店</div>
+          <div class="text-xs muted">極簡無干擾，或開啟升級圖鑑＋成就徽章＋獎勵商店</div>
         </div>
         <div class="segmented">
           <button data-action="set-style" data-style="minimal" class="${s.style === 'minimal' ? 'active' : ''}">✨ 極簡</button>
           <button data-action="set-style" data-style="game" class="${s.style === 'game' ? 'active' : ''}">🎮 遊戲</button>
         </div>
       </div>
+      ${
+        s.style === 'game'
+          ? `
+            <div class="divider"></div>
+            <div class="stack" style="gap:8px">
+              <div class="text-sm font-bold">⚔️ 升級段位路線</div>
+              <div class="segmented" style="width:100%">
+                ${Object.values(RANK_TRACKS)
+                  .map(
+                    (tr) => `
+                    <button data-action="set-rank-track" data-track="${tr.id}" class="${(s.rankTrack || 'slayer') === tr.id ? 'active' : ''}">
+                      ${tr.label.split(' ')[0]} ${tr.label.split(' ')[1].slice(0, 4)}
+                    </button>
+                  `
+                  )
+                  .join('')}
+              </div>
+              <div class="text-xs muted">${esc((RANK_TRACKS[s.rankTrack || 'slayer'] || RANK_TRACKS.slayer).desc)}</div>
+            </div>
+            <div class="divider"></div>
+            <form id="cheer-quotes-form" class="stack" style="gap:8px">
+              <div class="row">
+                <div>
+                  <div class="text-sm font-bold">⚡ 我的本命應援語（最多 5 句）</div>
+                  <div class="text-xs muted">每行寫一句喜歡的偶像歌詞或角色台詞，完成金幣或升等時跳出來幫你加油！</div>
+                </div>
+                <button type="submit" class="btn btn-subtle text-xs" style="padding:7px 12px">儲存</button>
+              </div>
+              <textarea id="cheer-quotes-input" class="input" rows="3" placeholder="例：燃燒心靈吧！&#10;再撐 15 分鐘就能無罪惡感打電動！">${esc((s.cheerQuotes || []).join('\n'))}</textarea>
+            </form>
+          `
+          : ''
+      }
       <div class="divider"></div>
       <div class="row">
         <div style="min-width:0">
@@ -1387,6 +1555,22 @@ function renderSettings(main) {
     };
   }
 
+  const cheerForm = document.getElementById('cheer-quotes-form');
+  if (cheerForm) {
+    cheerForm.onsubmit = (e) => {
+      e.preventDefault();
+      const raw = document.getElementById('cheer-quotes-input')?.value || '';
+      const lines = raw
+        .split('\n')
+        .map((l) => l.trim().slice(0, 80))
+        .filter(Boolean)
+        .slice(0, 5);
+      appState.settings.cheerQuotes = lines;
+      saveAndRender();
+      showToast(`⚡ 已儲存 ${lines.length} 句專屬應援語！`);
+    };
+  }
+
   const fileInput = document.getElementById('import-file-input');
   if (fileInput) {
     fileInput.onchange = (e) => {
@@ -1421,7 +1605,676 @@ function openAddSheet({ bonusHalf = false } = {}) {
 }
 
 function closeModal() {
-  document.getElementById('modal-root').classList.add('hidden');
+  const root = document.getElementById('modal-root');
+  if (root) {
+    if (root.dataset.modalKind === 'vault' && moodVault.isUnlocked()) {
+      moodVault.lock();
+    }
+    delete root.dataset.modalKind;
+    root.classList.add('hidden');
+  }
+}
+
+/* ---------- Modal: v3 Gamification Gallery (Levels, Blind-Box Palettes, Badges) ---------- */
+function openGamifyModal() {
+  const root = document.getElementById('modal-root');
+  delete root.dataset.modalKind;
+  const { totalEarned } = computeRewardBalance(appState);
+  const trackId = appState.settings.rankTrack || 'slayer';
+  const prog = computeLevelProgress(totalEarned, trackId);
+  const achievements = computeAchievements(appState);
+  const unlockedBadgeCount = achievements.filter((a) => a.unlocked).length;
+
+  root.innerHTML = `
+    <div class="sheet" data-stop-close="1">
+      <div class="row" style="padding-bottom:8px; border-bottom:1px solid var(--border)">
+        <div class="text-base font-bold">🎁 隱藏升級圖鑑與行動成就</div>
+        <button data-action="close-modal" class="pill pill-subtle">關閉</button>
+      </div>
+
+      <!-- Current Rank & XP -->
+      <div class="card-compact stack" style="background:var(--bg); border:1px solid var(--border); gap:10px">
+        <div class="row">
+          <div>
+            <div class="text-base font-bold" style="color:var(--study)">${prog.coinTier.icon} Lv.${prog.level} ${esc(prog.rankTitle)}</div>
+            <div class="text-xs muted">目前幣階：${prog.coinTier.name}・累計 ${prog.earned} 枚學習金幣</div>
+          </div>
+          <span class="tag">${prog.progressPct}%</span>
+        </div>
+        <div class="xp-bar"><div class="xp-bar-fill" style="width:${prog.progressPct}%"></div></div>
+        <div class="text-xs muted">再完成 <strong style="color:var(--text)">${prog.coinsToNext} 枚</strong> 學習金幣即可升級 Lv.${prog.level + 1}！（只獎努力過程、絕不扣等）</div>
+        <div class="segmented" style="width:100%">
+          ${Object.values(RANK_TRACKS)
+            .map(
+              (tr) => `
+              <button data-action="gamify-set-track" data-track="${tr.id}" class="${trackId === tr.id ? 'active' : ''}">
+                ${tr.label.split(' ')[0]} ${tr.label.split(' ')[1].slice(0, 4)}
+              </button>
+            `
+            )
+            .join('')}
+        </div>
+      </div>
+
+      <!-- Blind-Box Hidden Eye-Care Palettes -->
+      <div class="stack" style="gap:8px">
+        <div class="text-sm font-bold">🎨 升等盲盒：隱藏限定護眼配色</div>
+        <div class="stack" style="gap:7px">
+          ${HIDDEN_PALETTES.map((p) => {
+            const unlocked = prog.level >= p.unlockLevel;
+            const isCurrent = appState.settings.paletteId === p.id;
+            return unlocked
+              ? `
+                <div class="menu-card" style="cursor:default">
+                  <div class="row" style="gap:10px; min-width:0">
+                    <span class="palette-swatch" style="background:${p.bg}">
+                      <span class="palette-dot" style="background:${p.dot}"></span>
+                    </span>
+                    <div style="min-width:0">
+                      <div class="text-sm font-bold">${esc(p.name)} <span class="tag">${p.mode === 'day' ? '☀️日間' : '🌙夜間'}</span></div>
+                      <div class="text-xs muted">${esc(p.desc)}</div>
+                    </div>
+                  </div>
+                  <button data-action="apply-hidden-palette" data-id="${p.id}" data-mode="${p.mode}" class="btn ${isCurrent ? 'btn-subtle' : 'btn-primary'} text-xs" style="padding:7px 11px">
+                    ${isCurrent ? '使用中' : '套用'}
+                  </button>
+                </div>
+              `
+              : `
+                <div class="menu-card" style="cursor:default; opacity:0.72">
+                  <div class="row" style="gap:10px; min-width:0">
+                    <span class="palette-swatch" style="background:var(--subtle)">🔒</span>
+                    <div style="min-width:0">
+                      <div class="text-sm font-bold">Lv.${p.unlockLevel} ${esc(p.mysteryTitle)}</div>
+                      <div class="text-xs muted">升到 Lv.${p.unlockLevel} 自動開箱解鎖！</div>
+                    </div>
+                  </div>
+                  <span class="tag muted">未解鎖</span>
+                </div>
+              `;
+          }).join('')}
+        </div>
+      </div>
+
+      <!-- Action Achievements -->
+      <div class="stack" style="gap:8px">
+        <div class="row">
+          <span class="text-sm font-bold">🏅 行動成就徽章（不看成績，只獎行動）</span>
+          <span class="tag">${unlockedBadgeCount} / ${achievements.length}</span>
+        </div>
+        <div class="badge-grid">
+          ${achievements
+            .map(
+              (a) => `
+              <div class="badge-card ${a.unlocked ? '' : 'locked'}">
+                <span style="font-size:1.3rem; line-height:1">${a.unlocked ? a.icon : '🔒'}</span>
+                <div style="min-width:0">
+                  <div class="text-xs font-bold">${esc(a.name)}</div>
+                  <div class="text-xs muted" style="font-size:0.74rem; margin-top:2px">${esc(a.desc)}</div>
+                </div>
+              </div>
+            `
+            )
+            .join('')}
+        </div>
+      </div>
+    </div>
+  `;
+  root.classList.remove('hidden');
+}
+
+/* ---------- Modal: v3 Encrypted Mood Vault (Setup / Unlock / Forgot / Vault Gallery) ---------- */
+function openVaultFlow({ tab = 'write', preselectMood = null } = {}) {
+  vaultActiveTab = tab;
+  vaultWriteDateKey = currentDateKey;
+  vaultMonthKey = currentDateKey;
+  vaultPreviewDateKey = currentDateKey;
+  vaultYear = parseDateKey(currentDateKey).getFullYear();
+  vaultPendingMoodAfterUnlock = preselectMood;
+
+  const root = document.getElementById('modal-root');
+  root.dataset.modalKind = 'vault';
+  root.classList.remove('hidden');
+
+  if (!appState.moodVault?.enabled) {
+    renderVaultSetupModal();
+  } else if (!moodVault.isUnlocked()) {
+    renderVaultLockModal();
+  } else {
+    if (preselectMood) vaultSelectedMood = preselectMood;
+    else {
+      const existing = moodVault.getDecryptedEntry(vaultWriteDateKey);
+      vaultSelectedMood = existing?.mood || 'calm';
+    }
+    renderVaultUnlockedModal();
+  }
+}
+
+function renderVaultSetupModal() {
+  const root = document.getElementById('modal-root');
+  root.innerHTML = `
+    <form id="vault-setup-form" class="sheet" data-stop-close="1">
+      <div class="row" style="padding-bottom:8px; border-bottom:1px solid var(--border)">
+        <div class="text-base font-bold">🔒 建立你的加密心情樹洞</div>
+        <button type="button" data-action="close-modal" class="pill pill-subtle">關閉</button>
+      </div>
+      <div class="card-compact text-xs muted" style="background:var(--bg); border:1px solid var(--border); line-height:1.65">
+        你的每篇心情都會先在手機／電腦裡以 <strong style="color:var(--text)">AES-256 真加密</strong> 成亂碼再存檔，連爸媽與資料庫後台都完全看不到內容！
+      </div>
+      <div class="stack" style="gap:6px">
+        <label class="text-sm font-semibold">設定專屬秘密密碼（4～12 位數字或英數）</label>
+        <input id="vault-pin-1" class="input" type="password" inputmode="text" minlength="4" maxlength="12" placeholder="輸入 4～12 位秘密密碼" required />
+      </div>
+      <div class="stack" style="gap:6px">
+        <label class="text-sm font-semibold">再輸入一次確認密碼</label>
+        <input id="vault-pin-2" class="input" type="password" inputmode="text" minlength="4" maxlength="12" placeholder="再次輸入相同密碼" required />
+      </div>
+      <div class="stack" style="gap:6px">
+        <label class="text-sm font-semibold">💡 留給自己的密碼提示語（Tip・必填）</label>
+        <input id="vault-hint-input" class="input" type="text" maxlength="60" placeholder="例：我最愛的球衣背號＋生日月日 / 本命出道年" required />
+        <div class="text-xs muted">忘記密碼時可以看這句提示想起來（請勿直接寫出密碼本身）。</div>
+      </div>
+      <button type="submit" class="btn btn-primary">🔐 建立加密樹洞並產生救援碼</button>
+    </form>
+  `;
+
+  document.getElementById('vault-setup-form').onsubmit = async (e) => {
+    e.preventDefault();
+    const p1 = document.getElementById('vault-pin-1').value.trim();
+    const p2 = document.getElementById('vault-pin-2').value.trim();
+    const hint = document.getElementById('vault-hint-input').value.trim();
+    if (p1.length < 4) {
+      showToast('密碼至少需要 4 碼喔！');
+      return;
+    }
+    if (p1 !== p2) {
+      showToast('兩次輸入的密碼不一樣，請重新確認');
+      return;
+    }
+
+    try {
+      const { vaultData, recoveryCode } = await moodVault.setupNewVault(p1, hint);
+      // 保留既有的封存舊日記本（若是重置後重建）
+      const prevArchived = appState.moodVault?.archivedBooks || [];
+      vaultData.archivedBooks = prevArchived;
+      appState.moodVault = vaultData;
+      storage.saveState(appState);
+      renderVaultRecoveryReceipt(recoveryCode, hint);
+    } catch (err) {
+      showToast('建立加密樹洞失敗：' + (err?.message || '請重試'));
+    }
+  };
+}
+
+function renderVaultRecoveryReceipt(recoveryCode, hint) {
+  const root = document.getElementById('modal-root');
+  root.innerHTML = `
+    <div class="sheet" data-stop-close="1">
+      <div class="row" style="padding-bottom:8px; border-bottom:1px solid var(--border)">
+        <div class="text-base font-bold">🔑 請保存你的「專屬救援碼」</div>
+      </div>
+      <div class="card-compact stack" style="background:var(--bg); border:1.5px solid var(--study); align-items:center; text-align:center; gap:8px">
+        <div class="text-xs muted">這組救援碼只會顯示這一次！</div>
+        <div class="mono text-lg font-bold" style="color:var(--study); letter-spacing:0.06em; user-select:all">${esc(recoveryCode)}</div>
+        <div class="text-xs muted">提示語：${esc(hint)}</div>
+      </div>
+      <p class="text-xs muted" style="margin:0; line-height:1.65">
+        因為是真加密，系統無法幫你查密碼。建議把這組救援碼下載存到你自己的 <strong>Google 雲端硬碟（Google Drive）</strong> 或截圖收藏；未來忘記密碼時，用這組救援碼就能無損救回所有舊日記並重設新密碼！
+      </p>
+      <div class="row-wrap" style="gap:8px">
+        <button id="btn-download-recovery" class="btn btn-subtle text-sm" style="flex:1">📥 存救援碼到 Google Drive</button>
+        <button id="btn-copy-recovery" class="btn btn-outline text-sm">📋 複製</button>
+      </div>
+      <button id="btn-enter-vault-after-setup" class="btn btn-primary">我已存好，進入我的秘密樹洞 ›</button>
+    </div>
+  `;
+
+  document.getElementById('btn-download-recovery').onclick = async () => {
+    await moodVault.exportRecoveryCodeFile(recoveryCode, hint);
+    showToast('📥 已準備救援碼檔案，存到自己的 Google Drive 最安心！');
+  };
+  document.getElementById('btn-copy-recovery').onclick = async () => {
+    try {
+      await navigator.clipboard.writeText(recoveryCode);
+      showToast('📋 已複製救援碼！');
+    } catch {
+      showToast('請長按上方救援碼文字複製');
+    }
+  };
+  document.getElementById('btn-enter-vault-after-setup').onclick = () => {
+    if (vaultPendingMoodAfterUnlock) vaultSelectedMood = vaultPendingMoodAfterUnlock;
+    renderAll();
+    renderVaultUnlockedModal();
+  };
+}
+
+function renderVaultLockModal(showHint = false) {
+  const root = document.getElementById('modal-root');
+  const scope = getAccountScope();
+  const hasBio = vaultBioSupported && moodVault.hasBiometricEnabled(scope);
+  const hint = appState.moodVault?.hint || '';
+
+  root.innerHTML = `
+    <div class="sheet" data-stop-close="1">
+      <div class="row" style="padding-bottom:8px; border-bottom:1px solid var(--border)">
+        <div class="text-base font-bold">🔒 解鎖秘密心情樹洞</div>
+        <button data-action="close-modal" class="pill pill-subtle">關閉</button>
+      </div>
+
+      ${
+        hasBio
+          ? `<button id="btn-bio-unlock" class="btn btn-primary" style="padding:13px">🧬 使用 Face ID／指紋快速解鎖</button>`
+          : ''
+      }
+
+      <form id="vault-unlock-form" class="stack" style="gap:10px">
+        <div class="stack" style="gap:6px">
+          <label class="text-sm font-semibold">輸入你的秘密密碼</label>
+          <input id="vault-unlock-pin" class="input" type="password" placeholder="輸入 4～12 位秘密密碼" required autofocus />
+        </div>
+        <button type="submit" class="btn ${hasBio ? 'btn-subtle' : 'btn-primary'}">🗝️ 密碼解鎖</button>
+      </form>
+
+      ${
+        showHint
+          ? `<div class="card-compact text-sm" style="background:var(--bg); border:1px solid var(--border)">💡 你留的密碼提示：<strong>${esc(hint || '（未設定提示）')}</strong></div>`
+          : ''
+      }
+
+      <div class="row" style="padding-top:6px; border-top:1px solid var(--border)">
+        <button id="btn-show-hint" class="text-xs font-semibold" style="color:var(--study)">💡 看一下我的密碼提示</button>
+        <button id="btn-open-forgot" class="text-xs muted" style="text-decoration:underline">忘記密碼？用救援碼或重置</button>
+      </div>
+    </div>
+  `;
+
+  const bioBtn = document.getElementById('btn-bio-unlock');
+  if (bioBtn) {
+    bioBtn.onclick = async () => {
+      try {
+        await moodVault.unlockWithBiometric(appState.moodVault, scope);
+        if (vaultPendingMoodAfterUnlock) vaultSelectedMood = vaultPendingMoodAfterUnlock;
+        else {
+          const ex = moodVault.getDecryptedEntry(vaultWriteDateKey);
+          vaultSelectedMood = ex?.mood || 'calm';
+        }
+        renderVaultUnlockedModal();
+      } catch (err) {
+        showToast('生物辨識未通過，請改用密碼解鎖');
+      }
+    };
+  }
+
+  document.getElementById('vault-unlock-form').onsubmit = async (e) => {
+    e.preventDefault();
+    const pin = document.getElementById('vault-unlock-pin').value.trim();
+    try {
+      await moodVault.unlockWithPin(appState.moodVault, pin);
+      if (vaultPendingMoodAfterUnlock) vaultSelectedMood = vaultPendingMoodAfterUnlock;
+      else {
+        const ex = moodVault.getDecryptedEntry(vaultWriteDateKey);
+        vaultSelectedMood = ex?.mood || 'calm';
+      }
+      renderVaultUnlockedModal();
+    } catch {
+      showToast('❌ 密碼不正確，可點下方看提示或用救援碼');
+    }
+  };
+
+  document.getElementById('btn-show-hint').onclick = () => renderVaultLockModal(true);
+  document.getElementById('btn-open-forgot').onclick = () => renderVaultForgotModal();
+}
+
+function renderVaultForgotModal() {
+  const root = document.getElementById('modal-root');
+  const hint = appState.moodVault?.hint || '（未設定提示）';
+  const entryCount = Object.keys(appState.moodVault?.entries || {}).length;
+
+  root.innerHTML = `
+    <div class="sheet" data-stop-close="1">
+      <div class="row" style="padding-bottom:8px; border-bottom:1px solid var(--border)">
+        <div class="text-base font-bold">🛟 忘記密碼救援中心</div>
+        <button id="btn-back-lock" class="pill pill-subtle">返回解鎖</button>
+      </div>
+
+      <!-- Layer 1: Hint -->
+      <div class="card-compact text-sm" style="background:var(--bg); border:1px solid var(--border)">
+        <div class="text-xs muted">第 1 層・你的密碼提示</div>
+        <div class="font-bold" style="margin-top:2px">💡 ${esc(hint)}</div>
+      </div>
+
+      <!-- Layer 2: Lossless Recovery Key -->
+      <form id="vault-recover-form" class="card-compact stack" style="background:var(--bg); border:1px solid var(--border); gap:8px">
+        <div class="text-sm font-bold" style="color:var(--study)">第 2 層・用救援碼無損救回所有舊日記</div>
+        <input id="rec-code-input" class="input mono" type="text" placeholder="貼上救援碼（COIN-XXXX-XXXX-XXXX）" required />
+        <input id="rec-new-pin" class="input" type="password" minlength="4" maxlength="12" placeholder="設定一組新的秘密密碼（4～12 碼）" required />
+        <input id="rec-new-hint" class="input" type="text" maxlength="60" placeholder="新的密碼提示語（選填）" value="${esc(appState.moodVault?.hint || '')}" />
+        <button type="submit" class="btn btn-primary text-sm">🔑 驗證救援碼並救回日記</button>
+      </form>
+
+      <!-- Layer 3: Google Re-Auth Non-Destructive Archive & Reset -->
+      <div class="card-compact stack" style="background:var(--bg); border:1px solid var(--border); gap:8px">
+        <div class="text-sm font-bold">第 3 層・救援碼也弄丟了？開啟新日記本</div>
+        <div class="text-xs muted" style="line-height:1.6">
+          透過你的 Google 帳號重新確認本人身分後，可立刻重設密碼繼續寫新日記！原本打不開的 ${entryCount} 篇舊加密日記會安全<strong>封存（不會刪除）</strong>，以後想起舊密碼隨時還能救回。
+        </div>
+        <button id="btn-google-reset-vault" class="btn btn-outline text-sm">
+          🔄 ${cloudUser ? '驗證我的 Google 帳號並開新本' : '封存舊本並重設新密碼'}
+        </button>
+      </div>
+    </div>
+  `;
+
+  document.getElementById('btn-back-lock').onclick = () => renderVaultLockModal(true);
+
+  document.getElementById('vault-recover-form').onsubmit = async (e) => {
+    e.preventDefault();
+    const code = document.getElementById('rec-code-input').value.trim();
+    const newPin = document.getElementById('rec-new-pin').value.trim();
+    const newHint = document.getElementById('rec-new-hint').value.trim();
+    try {
+      await moodVault.recoverAndResetPin(appState.moodVault, code, newPin, newHint);
+      moodVault.disableBiometric(getAccountScope());
+      storage.saveState(appState);
+      showToast('🎉 救援成功！所有舊日記已無損救回並套用新密碼！');
+      renderVaultUnlockedModal();
+    } catch {
+      showToast('❌ 救援碼不正確，請檢查大小寫與連字號');
+    }
+  };
+
+  document.getElementById('btn-google-reset-vault').onclick = async () => {
+    const okConfirm = confirm(
+      '這會把目前的加密樹洞安全「封存」起來（不會刪除），並讓你設定全新密碼開始寫新日記。確定要繼續嗎？'
+    );
+    if (!okConfirm) return;
+
+    const authRes = await storage.reauthenticateWithGoogle();
+    if (!authRes.ok) {
+      showToast('Google 身分驗證未完成：' + authRes.reason);
+      return;
+    }
+
+    const oldVault = appState.moodVault;
+    const archivedList = Array.isArray(oldVault.archivedBooks) ? [...oldVault.archivedBooks] : [];
+    if (Object.keys(oldVault.entries || {}).length > 0) {
+      archivedList.unshift({
+        id: `book-${Date.now()}`,
+        archivedAt: formatDateKey(),
+        hint: oldVault.hint || '',
+        entryCount: Object.keys(oldVault.entries || {}).length,
+        wrappedKeyByPin: oldVault.wrappedKeyByPin,
+        wrappedKeyByRecovery: oldVault.wrappedKeyByRecovery,
+        entries: oldVault.entries
+      });
+    }
+    moodVault.disableBiometric(getAccountScope());
+    appState.moodVault = {
+      enabled: false,
+      hint: '',
+      entries: {},
+      archivedBooks: archivedList.slice(0, 10)
+    };
+    storage.saveState(appState);
+    showToast('📦 舊日記本已安全封存！請設定新密碼開啟新日記本');
+    renderVaultSetupModal();
+  };
+}
+
+function renderVaultUnlockedModal() {
+  const root = document.getElementById('modal-root');
+  const allEntries = moodVault.getAllDecryptedEntries();
+  const totalCount = Object.keys(allEntries).length;
+  let tabContentHtml = '';
+
+  if (vaultActiveTab === 'write') {
+    const existing = moodVault.getDecryptedEntry(vaultWriteDateKey);
+    const dayObj = appState.days?.[vaultWriteDateKey];
+    const studyToday = (dayObj?.tasks || [])
+      .filter((t) => t.type === 'study' && t.done)
+      .reduce((s, t) => s + (Number(t.coins) || 0), 0);
+    const playToday = (dayObj?.tasks || [])
+      .filter((t) => t.type === 'play' && t.done)
+      .reduce((s, t) => s + (Number(t.coins) || 0), 0);
+
+    tabContentHtml = `
+      <form id="vault-write-form" class="stack" style="gap:12px">
+        <div class="row">
+          <span class="text-sm font-bold">📅 ${esc(formatReadableDate(vaultWriteDateKey))}</span>
+          <span class="text-xs muted">當日 🟡 ${studyToday} 枚 ・ 🔵 ${playToday} 枚</span>
+        </div>
+        <div class="mood-pill-row">
+          ${MOOD_OPTIONS.map(
+            (m) => `
+            <button type="button" data-action="vault-pick-mood" data-mood="${m.id}" class="mood-btn ${vaultSelectedMood === m.id ? 'active' : ''}">
+              <span class="mood-emoji">${m.icon}</span>
+              <span>${m.label}</span>
+            </button>
+          `
+          ).join('')}
+        </div>
+        <textarea id="vault-text-input" class="input" rows="5" maxlength="2000" placeholder="這裡只有你自己看得到。想抱怨補習班、吐槽考卷、記一件好玩的事，或鼓勵自己一句話都可以（只點表情不寫字也 OK）...">${esc(existing?.text || '')}</textarea>
+        <div class="row">
+          ${existing ? `<button type="button" id="btn-delete-mood" class="text-xs muted">刪除此篇</button>` : '<span class="text-xs muted">儲存時自動以 AES-256 加密</span>'}
+          <button type="submit" class="btn btn-primary">🔐 加密儲存心情</button>
+        </div>
+      </form>
+    `;
+  } else if (vaultActiveTab === 'month') {
+    const dt = parseDateKey(vaultMonthKey);
+    const y = dt.getFullYear();
+    const mIdx = dt.getMonth();
+    const cells = getMonthCalendarCells(y, mIdx);
+    const previewEntry = allEntries[vaultPreviewDateKey];
+    const previewMood = previewEntry ? getMoodMeta(previewEntry.mood) : null;
+
+    tabContentHtml = `
+      <div class="stack" style="gap:10px">
+        <div class="row">
+          <button data-action="vault-shift-month" data-delta="-1" class="btn-icon">‹</button>
+          <span class="text-base font-bold">${y} 年 ${mIdx + 1} 月心情月曆</span>
+          <button data-action="vault-shift-month" data-delta="1" class="btn-icon">›</button>
+        </div>
+        <div class="cal-grid">
+          ${MON_FIRST_LABELS.map((l) => `<div class="cal-head">${l}</div>`).join('')}
+          ${cells
+            .map((key) => {
+              if (!key) return '<div class="cal-day empty"></div>';
+              const dNum = parseDateKey(key).getDate();
+              const ent = allEntries[key];
+              const m = ent ? getMoodMeta(ent.mood) : null;
+              return `
+                <button data-action="vault-pick-day" data-key="${key}" class="cal-day ${key === vaultPreviewDateKey ? 'selected' : ''}" style="min-height:46px">
+                  <span class="cal-day-num">${dNum}</span>
+                  <span class="cal-day-meta">${m ? m.icon : '&nbsp;'}</span>
+                </button>
+              `;
+            })
+            .join('')}
+        </div>
+        <div class="card-compact stack" style="background:var(--bg); border:1px solid var(--border); gap:6px">
+          <div class="row">
+            <span class="text-sm font-bold">${esc(formatReadableDate(vaultPreviewDateKey))} ${previewMood ? `${previewMood.icon} ${previewMood.label}` : ''}</span>
+            <button data-action="vault-edit-day" data-key="${vaultPreviewDateKey}" class="pill pill-subtle">✍️ ${previewEntry ? '編輯' : '補寫'}</button>
+          </div>
+          ${
+            previewEntry
+              ? `<p class="text-sm" style="margin:0; white-space:pre-wrap">${esc(previewEntry.text || '（這天只留下一顆心情印記）')}</p>
+                 <div class="text-xs muted">當日紀錄：🟡 學習 ${previewEntry.studyCoins || 0} 枚 ・ 🔵 玩樂 ${previewEntry.playCoins || 0} 枚</div>`
+              : `<div class="text-xs muted">這天沒有心情紀錄。</div>`
+          }
+        </div>
+      </div>
+    `;
+  } else if (vaultActiveTab === 'year') {
+    const yearPrefix = `${vaultYear}-`;
+    const yearEntries = Object.entries(allEntries).filter(([k]) => k.startsWith(yearPrefix));
+    const moodCounts = {};
+    MOOD_OPTIONS.forEach((m) => (moodCounts[m.id] = 0));
+    yearEntries.forEach(([, item]) => {
+      if (moodCounts[item.mood] !== undefined) moodCounts[item.mood]++;
+    });
+
+    const randomEntry = vaultRandomPickKey ? allEntries[vaultRandomPickKey] : null;
+    const randomMood = randomEntry ? getMoodMeta(randomEntry.mood) : null;
+
+    // 12 months x up to 31 days pixel grid
+    const pixelCols = Array.from({ length: 12 }, (_, m) => {
+      const daysInM = new Date(vaultYear, m + 1, 0).getDate();
+      const dots = Array.from({ length: daysInM }, (_, d) => {
+        const key = `${vaultYear}-${String(m + 1).padStart(2, '0')}-${String(d + 1).padStart(2, '0')}`;
+        const ent = allEntries[key];
+        const col = ent ? getMoodMeta(ent.mood).color : 'var(--subtle)';
+        return `<button data-action="vault-jump-pixel" data-key="${key}" class="pixel-cell" style="background:${col}" title="${key}${ent ? ' ' + getMoodMeta(ent.mood).label : ''}"></button>`;
+      }).join('');
+      return `<div class="pixel-col"><span class="muted" style="font-size:0.65rem">${m + 1}</span>${dots}</div>`;
+    }).join('');
+
+    tabContentHtml = `
+      <div class="stack" style="gap:10px">
+        <div class="row">
+          <button data-action="vault-shift-year" data-delta="-1" class="btn-icon">‹</button>
+          <span class="text-base font-bold">${vaultYear} 年度情緒像素牆（${yearEntries.length} 篇）</span>
+          <button data-action="vault-shift-year" data-delta="1" class="btn-icon">›</button>
+        </div>
+
+        <div class="row-wrap" style="gap:6px">
+          ${MOOD_OPTIONS.map((m) => `<span class="tag">${m.icon} ${moodCounts[m.id]}</span>`).join('')}
+        </div>
+
+        <div class="card-compact" style="background:var(--bg); border:1px solid var(--border); overflow-x:auto">
+          <div class="pixel-grid">${pixelCols}</div>
+        </div>
+
+        <div class="card-compact stack" style="background:var(--bg); border:1px solid var(--border); gap:6px">
+          <div class="row">
+            <span class="text-sm font-bold">🕰️ 時光膠囊（重溫過去的自己）</span>
+            <button data-action="vault-random-memory" class="pill pill-subtle" ${totalCount === 0 ? 'disabled' : ''}>🎲 隨機抽一篇</button>
+          </div>
+          ${
+            randomEntry
+              ? `<div class="text-xs font-bold" style="color:var(--study)">${vaultRandomPickKey}・${randomMood.icon} ${randomMood.label}</div>
+                 <p class="text-sm" style="margin:0; white-space:pre-wrap">${esc(randomEntry.text || '（這天只留下一顆心情印記）')}</p>`
+              : `<div class="text-xs muted">目前總共收藏了 ${totalCount} 篇加密心情，點擊上方按鈕或像素格子可重溫！</div>`
+          }
+        </div>
+      </div>
+    `;
+  } else {
+    // Backup & Security tab
+    const scope = getAccountScope();
+    const bioOn = moodVault.hasBiometricEnabled(scope);
+    const archived = appState.moodVault?.archivedBooks || [];
+    const ownerName = formatDisplayName(appState.settings, cloudUser);
+
+    tabContentHtml = `
+      <div class="stack" style="gap:12px">
+        <div class="card-compact stack" style="background:var(--bg); border:1px solid var(--border); gap:8px">
+          <div class="text-sm font-bold">📤 匯出回憶錄備份到 Google Drive</div>
+          <div class="text-xs muted">匯出成排版精美的電子回憶錄（未來 20 年都能直接點開看）。手機會直接跳出分享選單，點「儲存到 Google 雲端硬碟」即可！</div>
+          <div class="row-wrap" style="gap:8px">
+            <button data-action="vault-export" data-format="html" data-scope="all" class="btn btn-primary text-xs" style="flex:1">📖 匯出精美回憶錄 (.html)</button>
+            <button data-action="vault-export" data-format="txt" data-scope="all" class="btn btn-subtle text-xs">📄 純文字 (.txt)</button>
+          </div>
+          <button data-action="vault-export" data-format="html" data-scope="${vaultYear}" class="btn btn-outline text-xs">只匯出 ${vaultYear} 年回憶錄 (.html)</button>
+        </div>
+
+        <div class="card-compact setting-row" style="background:var(--bg); border:1px solid var(--border)">
+          <div class="setting-copy">
+            <div class="text-sm font-bold">🧬 本機 Face ID／指紋快速解鎖</div>
+            <div class="text-xs muted">
+              ${vaultBioSupported ? (bioOn ? '已在此裝置啟用，下次點一下刷臉／指紋即可解鎖' : '啟用後在這台裝置免打密碼即可刷臉／指紋開鎖') : '此瀏覽器／裝置目前不支援生物辨識，將使用秘密密碼保護'}
+            </div>
+          </div>
+          ${
+            vaultBioSupported
+              ? `<button data-action="vault-toggle-bio" class="btn ${bioOn ? 'btn-outline' : 'btn-subtle'} text-xs" style="padding:7px 12px">${bioOn ? '關閉' : '啟用'}</button>`
+              : ''
+          }
+        </div>
+
+        ${
+          archived.length
+            ? `
+              <div class="card-compact stack" style="background:var(--bg); border:1px solid var(--border); gap:8px">
+                <div class="text-sm font-bold">📦 封存的舊日記本（${archived.length} 本）</div>
+                <div class="text-xs muted">以前忘記密碼時封存的加密本都還保留著，想起舊密碼隨時可以點開救回！</div>
+                ${archived
+                  .map(
+                    (b, idx) => `
+                    <div class="row text-xs" style="padding:6px 8px; border-radius:10px; background:var(--card); border:1px solid var(--border)">
+                      <span>封存於 ${esc(b.archivedAt)}（${b.entryCount} 篇・提示：${esc(b.hint || '無')}）</span>
+                      <button data-action="vault-unlock-archived" data-idx="${idx}" class="font-bold" style="color:var(--study)">嘗試解鎖</button>
+                    </div>
+                  `
+                  )
+                  .join('')}
+              </div>
+            `
+            : ''
+        }
+      </div>
+    `;
+  }
+
+  root.innerHTML = `
+    <div class="sheet" data-stop-close="1">
+      <div class="row" style="padding-bottom:8px; border-bottom:1px solid var(--border)">
+        <div class="text-base font-bold">🔓 我的秘密心情館</div>
+        <button data-action="close-modal" class="pill pill-subtle" style="color:var(--study)">🔐 上鎖關閉</button>
+      </div>
+
+      <div class="segmented" style="width:100%">
+        <button data-action="vault-set-tab" data-tab="write" class="${vaultActiveTab === 'write' ? 'active' : ''}">✍️ 寫心情</button>
+        <button data-action="vault-set-tab" data-tab="month" class="${vaultActiveTab === 'month' ? 'active' : ''}">📅 月曆</button>
+        <button data-action="vault-set-tab" data-tab="year" class="${vaultActiveTab === 'year' ? 'active' : ''}">🧩 全年</button>
+        <button data-action="vault-set-tab" data-tab="backup" class="${vaultActiveTab === 'backup' ? 'active' : ''}">📤 備份</button>
+      </div>
+
+      ${tabContentHtml}
+    </div>
+  `;
+
+  const writeForm = document.getElementById('vault-write-form');
+  if (writeForm) {
+    writeForm.onsubmit = async (e) => {
+      e.preventDefault();
+      const text = document.getElementById('vault-text-input')?.value || '';
+      const dayObj = appState.days?.[vaultWriteDateKey];
+      const studyCoins = (dayObj?.tasks || [])
+        .filter((t) => t.type === 'study' && t.done)
+        .reduce((s, t) => s + (Number(t.coins) || 0), 0);
+      const playCoins = (dayObj?.tasks || [])
+        .filter((t) => t.type === 'play' && t.done)
+        .reduce((s, t) => s + (Number(t.coins) || 0), 0);
+      try {
+        await moodVault.saveEntry(appState.moodVault, vaultWriteDateKey, {
+          mood: vaultSelectedMood,
+          text,
+          studyCoins,
+          playCoins
+        });
+        storage.saveState(appState);
+        renderAll();
+        renderVaultUnlockedModal();
+        showToast('🔐 心情已用 AES-256 加密收藏！');
+      } catch (err) {
+        showToast('儲存失敗：' + (err?.message || '請重試'));
+      }
+    };
+  }
+
+  const delMoodBtn = document.getElementById('btn-delete-mood');
+  if (delMoodBtn) {
+    delMoodBtn.onclick = async () => {
+      if (!confirm('確定要刪除這篇心情嗎？')) return;
+      await moodVault.deleteEntry(appState.moodVault, vaultWriteDateKey);
+      storage.saveState(appState);
+      renderAll();
+      renderVaultUnlockedModal();
+      showToast('已刪除此篇心情');
+    };
+  }
 }
 
 function renderAddSheet() {
@@ -2074,6 +2927,150 @@ document.addEventListener('click', async (e) => {
       showToast(btn.dataset.style === 'game' ? '🎮 已切換為遊戲闖關風格！' : '✨ 已切換為極簡清爽風格');
       break;
 
+    case 'set-rank-track':
+      appState.settings.rankTrack = btn.dataset.track;
+      saveAndRender();
+      showToast(`⚔️ 已切換為「${RANK_TRACKS[btn.dataset.track]?.label || '新段位'}」`);
+      break;
+
+    case 'open-gamify-modal':
+      openGamifyModal();
+      break;
+
+    case 'gamify-set-track':
+      appState.settings.rankTrack = btn.dataset.track;
+      saveAndRender();
+      openGamifyModal();
+      break;
+
+    case 'apply-hidden-palette':
+      appState.settings.mode = btn.dataset.mode;
+      appState.settings.paletteId = btn.dataset.id;
+      saveAndRender();
+      openGamifyModal();
+      showToast('🎨 已套用隱藏限定護眼配色！');
+      break;
+
+    case 'open-vault':
+      openVaultFlow({ tab: btn.dataset.tab || 'write' });
+      break;
+
+    case 'quick-mood-tap':
+      openVaultFlow({ tab: 'write', preselectMood: btn.dataset.mood });
+      break;
+
+    case 'vault-set-tab':
+      vaultActiveTab = btn.dataset.tab;
+      moodVault.touchActivity();
+      renderVaultUnlockedModal();
+      break;
+
+    case 'vault-pick-mood':
+      vaultSelectedMood = btn.dataset.mood;
+      moodVault.touchActivity();
+      renderVaultUnlockedModal();
+      break;
+
+    case 'vault-shift-month':
+      vaultMonthKey = shiftMonthKey(vaultMonthKey, Number(btn.dataset.delta) || 0);
+      moodVault.touchActivity();
+      renderVaultUnlockedModal();
+      break;
+
+    case 'vault-pick-day':
+      vaultPreviewDateKey = btn.dataset.key;
+      moodVault.touchActivity();
+      renderVaultUnlockedModal();
+      break;
+
+    case 'vault-edit-day':
+      vaultWriteDateKey = btn.dataset.key;
+      vaultSelectedMood = moodVault.getDecryptedEntry(vaultWriteDateKey)?.mood || 'calm';
+      vaultActiveTab = 'write';
+      renderVaultUnlockedModal();
+      break;
+
+    case 'vault-shift-year':
+      vaultYear += Number(btn.dataset.delta) || 0;
+      moodVault.touchActivity();
+      renderVaultUnlockedModal();
+      break;
+
+    case 'vault-jump-pixel':
+      vaultPreviewDateKey = btn.dataset.key;
+      vaultMonthKey = btn.dataset.key;
+      vaultActiveTab = 'month';
+      renderVaultUnlockedModal();
+      break;
+
+    case 'vault-random-memory': {
+      const keys = Object.keys(moodVault.getAllDecryptedEntries());
+      if (keys.length) {
+        vaultRandomPickKey = keys[Math.floor(Math.random() * keys.length)];
+        renderVaultUnlockedModal();
+      }
+      break;
+    }
+
+    case 'vault-export': {
+      try {
+        const res = await moodVault.exportMemoir({
+          format: btn.dataset.format || 'html',
+          yearFilter: btn.dataset.scope || 'all',
+          ownerName: formatDisplayName(appState.settings, cloudUser)
+        });
+        if (!res.cancelled) {
+          showToast(`📤 已匯出 ${res.count} 篇回憶錄！可存入 Google Drive 永久保存`);
+        }
+      } catch (err) {
+        showToast('匯出失敗：' + (err?.message || '請重試'));
+      }
+      break;
+    }
+
+    case 'vault-toggle-bio': {
+      const scope = getAccountScope();
+      if (moodVault.hasBiometricEnabled(scope)) {
+        moodVault.disableBiometric(scope);
+        showToast('已關閉此裝置的生物辨識解鎖');
+        renderVaultUnlockedModal();
+      } else {
+        try {
+          await moodVault.enableBiometric(scope, formatDisplayName(appState.settings, cloudUser));
+          showToast('🧬 已啟用本機 Face ID／指紋快速解鎖！');
+          renderVaultUnlockedModal();
+        } catch (err) {
+          showToast('無法啟用生物辨識：' + (err?.message || '裝置取消驗證'));
+        }
+      }
+      break;
+    }
+
+    case 'vault-unlock-archived': {
+      const idx = Number(btn.dataset.idx);
+      const book = appState.moodVault?.archivedBooks?.[idx];
+      if (!book) return;
+      const secret = prompt('請輸入這本舊日記的「舊密碼」或「舊救援碼（COIN-...）」：');
+      if (!secret) return;
+      const isRecovery = secret.trim().toUpperCase().startsWith('COIN-');
+      try {
+        const recovered = await moodVault.decryptArchivedBook(book, secret.trim(), isRecovery);
+        const count = Object.keys(recovered).length;
+        for (const [dKey, entry] of Object.entries(recovered)) {
+          if (!appState.moodVault.entries[dKey]) {
+            await moodVault.saveEntry(appState.moodVault, dKey, entry);
+          }
+        }
+        appState.moodVault.archivedBooks.splice(idx, 1);
+        storage.saveState(appState);
+        renderVaultUnlockedModal();
+        showToast(`🎉 成功救回 ${count} 篇舊日記並合併回目前樹洞！`);
+      } catch {
+        showToast('❌ 舊密碼或救援碼不正確');
+      }
+      break;
+    }
+
     case 'set-unlock-ratio':
       appState.settings.unlockRatio = Number(btn.dataset.val) || 2;
       saveAndRender();
@@ -2196,9 +3193,14 @@ document.addEventListener('click', async (e) => {
       const day = getOrInitDay(appState, currentDateKey);
       const task = day.tasks.find((t) => t.id === btn.dataset.id);
       if (!task) return;
+      const prevEarned = computeRewardBalance(appState).totalEarned;
       task.done = !task.done;
       saveAndRender();
-      showToast(task.done ? `✨ +${task.coins} 枚金幣入袋！` : '已取消勾選');
+      if (task.done && task.type === 'study') {
+        handleStudyCompletionFeedback(prevEarned, day);
+      } else {
+        showToast(task.done ? `✨ +${task.coins} 枚金幣入袋！` : '已取消勾選');
+      }
       break;
     }
 
@@ -2240,10 +3242,15 @@ document.addEventListener('click', async (e) => {
     case 'timer-complete-now': {
       const day = getOrInitDay(appState, currentDateKey);
       const task = day.tasks.find((t) => t.id === activeTimerTaskId);
+      const prevEarned = computeRewardBalance(appState).totalEarned;
       if (task) task.done = true;
       closeTimerOverlay();
       saveAndRender();
-      showToast('🎉 金幣入袋！幹得好！');
+      if (task && task.type === 'study') {
+        handleStudyCompletionFeedback(prevEarned, day);
+      } else {
+        showToast('🎉 金幣入袋！幹得好！');
+      }
       break;
     }
 
@@ -2388,11 +3395,12 @@ document.addEventListener('click', async (e) => {
     }
 
     case 'google-signout':
+      moodVault.lock();
       await storage.signOut();
       appState = storage.loadLocal(null);
       applyTheme();
       renderAll();
-      showToast('已登出並切換回獨立訪客畫面');
+      showToast('已登出並上鎖樹洞，切換回獨立訪客畫面');
       break;
   }
 });
@@ -2419,6 +3427,8 @@ document.addEventListener('change', (e) => {
 async function bootstrap() {
   applyTheme();
   renderAll();
+
+  vaultBioSupported = await moodVault.isBiometricSupported();
 
   // 自動抓取並快取今年與明年的台灣行政院國定假日與補假
   preloadTaiwanHolidays(new Date().getFullYear(), () => {
