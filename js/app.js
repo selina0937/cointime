@@ -179,6 +179,10 @@ function getTaskLabel(task) {
   return `${sub.icon} ${sub.name}`;
 }
 
+function isVaultConfigured(vault) {
+  return Boolean(vault && vault.enabled && vault.wrappedKeyByPin && vault.wrappedKeyByPin.ct);
+}
+
 function getAccountScope() {
   return cloudUser?.uid || 'guest';
 }
@@ -502,7 +506,7 @@ function renderToday(main) {
     `;
   }
 
-  const vaultEnabled = Boolean(appState.moodVault?.enabled);
+  const vaultEnabled = isVaultConfigured(appState.moodVault);
   const hasTodayMoodEncrypted = Boolean(appState.moodVault?.entries?.[currentDateKey]);
   const moodEntryCardHtml = `
     <section class="card card-compact stack" style="gap:10px; margin-top:4px">
@@ -1736,7 +1740,7 @@ function openVaultFlow({ tab = 'write', preselectMood = null } = {}) {
   root.dataset.modalKind = 'vault';
   root.classList.remove('hidden');
 
-  if (!appState.moodVault?.enabled) {
+  if (!isVaultConfigured(appState.moodVault)) {
     renderVaultSetupModal();
   } else if (!moodVault.isUnlocked()) {
     renderVaultLockModal();
@@ -1798,7 +1802,9 @@ function renderVaultSetupModal() {
       const prevArchived = appState.moodVault?.archivedBooks || [];
       vaultData.archivedBooks = prevArchived;
       appState.moodVault = vaultData;
-      storage.saveState(appState);
+      // 立刻存檔（含立即寫入雲端）並重繪主畫面，確保今日頁與戰報頁同步更新為已建立狀態！
+      storage.saveState(appState, { immediate: true });
+      renderAll();
       renderVaultRecoveryReceipt(recoveryCode, hint);
     } catch (err) {
       showToast('建立加密樹洞失敗：' + (err?.message || '請重試'));
@@ -1975,7 +1981,8 @@ function renderVaultForgotModal() {
     try {
       await moodVault.recoverAndResetPin(appState.moodVault, code, newPin, newHint);
       moodVault.disableBiometric(getAccountScope());
-      storage.saveState(appState);
+      storage.saveState(appState, { immediate: true });
+      renderAll();
       showToast('🎉 救援成功！所有舊日記已無損救回並套用新密碼！');
       renderVaultUnlockedModal();
     } catch {
@@ -2015,7 +2022,8 @@ function renderVaultForgotModal() {
       entries: {},
       archivedBooks: archivedList.slice(0, 10)
     };
-    storage.saveState(appState);
+    storage.saveState(appState, { immediate: true });
+    renderAll();
     showToast('📦 舊日記本已安全封存！請設定新密碼開啟新日記本');
     renderVaultSetupModal();
   };
@@ -2254,7 +2262,7 @@ function renderVaultUnlockedModal() {
           studyCoins,
           playCoins
         });
-        storage.saveState(appState);
+        storage.saveState(appState, { immediate: true });
         renderAll();
         renderVaultUnlockedModal();
         showToast('🔐 心情已用 AES-256 加密收藏！');
@@ -3449,10 +3457,19 @@ async function bootstrap() {
       renderAll();
     },
     onRemoteState: (remoteState) => {
-      if ((remoteState.updatedAt || 0) >= (appState.updatedAt || 0)) {
+      if ((remoteState.updatedAt || 0) > (appState.updatedAt || 0)) {
+        // 保護本機已啟用樹洞不被空的遠端覆蓋
+        if (isVaultConfigured(appState.moodVault) && !isVaultConfigured(remoteState.moodVault)) {
+          remoteState.moodVault = appState.moodVault;
+        }
         appState = remoteState;
         applyTheme();
         renderAll();
+      }
+    },
+    onSyncError: (code) => {
+      if (code === 'permission-denied') {
+        showToast('⚠️ 雲端同步被規則擋下（已先安全存於本機）！請至 Firebase 發布最新版 firestore.rules');
       }
     }
   });

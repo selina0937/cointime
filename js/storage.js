@@ -1,8 +1,9 @@
 /**
- * 儲存與雲端同步層 v2：
+ * 儲存與雲端同步層 v3.1：
  * - 未設定 Firebase 時：使用本機 localStorage（零設定即可完整使用）
  * - 設定 Firebase 後：支援 Google 一鍵登入 + Firestore 跨手機／平板／電腦即時同步
- * - 共用電腦防混用設計：每個 Google 帳號獨立本機快取，登出時自動切回乾淨訪客區，不外洩兄弟姊妹紀錄
+ * - 修正：絕不覆寫遠端快照的 updatedAt 時間戳記；絕不讓較舊或回滾的雲端快照洗掉剛建立的加密樹洞；
+ *   若雲端寫入被權限規則拒絕，立即回報友善提示而不靜默遺失本機資料。
  */
 import { FIREBASE_CONFIG, isFirebaseConfigured } from './config.js';
 import { createDefaultState } from './data.js';
@@ -23,27 +24,38 @@ class StorageManager {
     this.firebaseMods = null;
     this.unsubscribeDoc = null;
     this.saveTimer = null;
+    this.lastLocalWriteAt = 0;
+    this.cloudWriteBlocked = false;
     this.onAuthChangeCallback = null;
     this.onRemoteStateCallback = null;
+    this.onSyncErrorCallback = null;
   }
 
   loadLocal(uid = null) {
     try {
       let raw = localStorage.getItem(keyForUid(uid));
-      // 向下相容舊版 v1 本機紀錄
       if (!raw && !uid) {
         raw = localStorage.getItem(LEGACY_LOCAL_KEY);
       }
-      if (!raw) return createDefaultState();
+      if (!raw) {
+        // 尚無本機存檔時 updatedAt 設為 0，避免新裝置空白狀態誤蓋過雲端真實紀錄
+        const fresh = createDefaultState();
+        fresh.updatedAt = 0;
+        return fresh;
+      }
       return this.mergeWithDefault(JSON.parse(raw));
     } catch {
-      return createDefaultState();
+      const fresh = createDefaultState();
+      fresh.updatedAt = 0;
+      return fresh;
     }
   }
 
-  saveLocal(state, uid = null) {
+  saveLocal(state, uid = null, { preserveTimestamp = false } = {}) {
     try {
-      state.updatedAt = Date.now();
+      if (!preserveTimestamp) {
+        state.updatedAt = Date.now();
+      }
       localStorage.setItem(keyForUid(uid), JSON.stringify(state));
     } catch (err) {
       console.warn('localStorage 寫入失敗:', err);
@@ -56,6 +68,8 @@ class StorageManager {
     return {
       ...def,
       ...incoming,
+      // 保留遠端／原本的 updatedAt，不要用 def.updatedAt 蓋掉舊資料！
+      updatedAt: typeof incoming.updatedAt === 'number' ? incoming.updatedAt : 0,
       settings: {
         ...def.settings,
         ...(incoming.settings || {})
@@ -80,9 +94,10 @@ class StorageManager {
     };
   }
 
-  async initCloud({ onAuthChange, onRemoteState }) {
+  async initCloud({ onAuthChange, onRemoteState, onSyncError }) {
     this.onAuthChangeCallback = onAuthChange;
     this.onRemoteStateCallback = onRemoteState;
+    this.onSyncErrorCallback = onSyncError;
 
     if (!isFirebaseConfigured()) {
       this.cloudReady = false;
@@ -104,6 +119,7 @@ class StorageManager {
 
       authMod.onAuthStateChanged(this.auth, (user) => {
         this.user = user || null;
+        this.cloudWriteBlocked = false;
         if (this.unsubscribeDoc) {
           this.unsubscribeDoc();
           this.unsubscribeDoc = null;
@@ -132,18 +148,43 @@ class StorageManager {
     this.unsubscribeDoc = onSnapshot(
       ref,
       (snap) => {
+        // 忽略本機尚未送達伺服器的暫時性快照回聲
+        if (snap.metadata?.hasPendingWrites) return;
+
+        const local = this.loadLocal(uid);
         if (snap.exists()) {
           const remote = this.mergeWithDefault(snap.data());
-          this.saveLocal(remote, uid);
+          const localTs = Number(local.updatedAt) || 0;
+          const remoteTs = Number(remote.updatedAt) || 0;
+
+          // 若本機資料明確比雲端新（例如剛建立加密樹洞、或雲端規則尚未發布導致寫入回滾），
+          // 絕對不可用較舊的雲端快照覆蓋掉本機資料！
+          if (localTs > remoteTs) {
+            if (!this.cloudWriteBlocked) {
+              setDoc(ref, local, { merge: true }).catch((err) => {
+                this._handleCloudWriteError(err);
+              });
+            }
+            return;
+          }
+
+          // 安全保護：即使時間相近，也絕不讓空的遠端 moodVault 蓋掉本機已啟用的樹洞
+          if (local.moodVault?.enabled && !remote.moodVault?.enabled && localTs >= remoteTs) {
+            return;
+          }
+
+          // 保留遠端原始時間戳記，不改寫成 Date.now()
+          this.saveLocal(remote, uid, { preserveTimestamp: true });
           if (this.onRemoteStateCallback) {
             this.onRemoteStateCallback(remote);
           }
         } else {
-          // 首次登入這個 Google 帳號：優先讀取此帳號曾存的本機檔或訪客檔
-          const initial = this.loadLocal(uid);
-          setDoc(ref, initial).catch((e) => console.warn('首次雲端寫入失敗:', e));
+          // 首次登入這個 Google 帳號：將本機狀態同步建立至雲端
+          setDoc(ref, local).catch((err) => {
+            this._handleCloudWriteError(err);
+          });
           if (this.onRemoteStateCallback) {
-            this.onRemoteStateCallback(initial);
+            this.onRemoteStateCallback(local);
           }
         }
       },
@@ -151,6 +192,16 @@ class StorageManager {
         console.warn('雲端同步監聽錯誤:', err);
       }
     );
+  }
+
+  _handleCloudWriteError(err) {
+    console.warn('雲端存檔失敗:', err);
+    if (err?.code === 'permission-denied') {
+      this.cloudWriteBlocked = true;
+      if (this.onSyncErrorCallback) {
+        this.onSyncErrorCallback('permission-denied');
+      }
+    }
   }
 
   async signInWithGoogle() {
@@ -196,19 +247,32 @@ class StorageManager {
     await this.firebaseMods.authMod.signOut(this.auth);
   }
 
-  saveState(state) {
+  saveState(state, { immediate = false } = {}) {
     const uid = this.user?.uid || null;
-    this.saveLocal(state, uid);
+    this.saveLocal(state, uid, { preserveTimestamp: false });
+    this.lastLocalWriteAt = state.updatedAt;
     if (!this.cloudReady || !uid || !this.db || !this.firebaseMods) return;
 
-    clearTimeout(this.saveTimer);
-    this.saveTimer = setTimeout(() => {
+    const doWrite = () => {
       const { doc, setDoc } = this.firebaseMods.fsMod;
       const ref = doc(this.db, 'users', uid);
-      setDoc(ref, state, { merge: true }).catch((err) => {
-        console.warn('雲端存檔失敗:', err);
-      });
-    }, 350);
+      // 傳入純深拷貝避免後續修改造成序列化競爭
+      const payload = JSON.parse(JSON.stringify(state));
+      setDoc(ref, payload, { merge: true })
+        .then(() => {
+          this.cloudWriteBlocked = false;
+        })
+        .catch((err) => {
+          this._handleCloudWriteError(err);
+        });
+    };
+
+    clearTimeout(this.saveTimer);
+    if (immediate) {
+      doWrite();
+    } else {
+      this.saveTimer = setTimeout(doWrite, 300);
+    }
   }
 
   exportJSON(state) {
