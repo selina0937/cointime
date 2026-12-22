@@ -2,6 +2,8 @@
  * 金幣時間 CoinTime v2 — 核心資料模型、護眼色票、分科任務菜單與週／月／年統計演算法
  */
 
+import { getTaiwanHoliday } from './holidays.js';
+
 export const PALETTES = {
   day: [
     { id: 'warm-paper', name: '暖紙米', tag: '護眼預設', bg: '#F6F3EC', dot: '#D4921E', desc: '像高級筆記紙的柔和米白，白天讀書不刺眼' },
@@ -242,6 +244,19 @@ export function daysBetween(fromKey, toKey) {
   return Math.round((b.getTime() - a.getTime()) / 86400000);
 }
 
+export function formatDisplayName(settings, cloudUser) {
+  const custom = String(settings?.nickname || '').trim();
+  if (custom) return custom;
+  const raw = String(cloudUser?.displayName || '').trim();
+  if (!raw) return '已同步';
+  // 若為英文全名（含空白，如 Selina Lai），優先顯示 First Name
+  if (raw.includes(' ')) {
+    const first = raw.split(/\s+/)[0];
+    if (first) return first.slice(0, 14);
+  }
+  return raw.slice(0, 12);
+}
+
 /* ---------- Default State ---------- */
 export function createDefaultState() {
   const todayKey = formatDateKey();
@@ -253,15 +268,21 @@ export function createDefaultState() {
       mode: 'night',
       paletteId: 'deep-navy',
       fontSize: 'normal', // 'normal' (16px) | 'large' (18px) | 'xlarge' (20px)
+      nickname: '',
       style: 'minimal', // 'minimal' | 'game'
       unlockRule: false,
       unlockRatio: 2,
       showExamTab: true,
+      holidayAsChill: false,
       activePreset: 'school',
       wakeHour: 7,
       sleepHour: 23,
       weekdayCoins: [12, 5, 6, 5, 6, 7, 10],
       vacationCoins: 14,
+      vacationRanges: [
+        { id: 'vac-winter-2027', name: '2027 寒假', start: '2027-01-21', end: '2027-02-10' },
+        { id: 'vac-summer-2027', name: '2027 暑假', start: '2027-07-01', end: '2027-08-29' }
+      ],
       fixedChillDays: [6]
     },
     days: {},
@@ -304,28 +325,95 @@ export function getDefaultCoinsForDate(state, dateKey, presetOverride) {
   return arr[wd] ?? 6;
 }
 
+export function getVacationRangeForDate(state, dateKey) {
+  const ranges = state.settings?.vacationRanges || [];
+  return ranges.find((r) => r && r.start && r.end && dateKey >= r.start && dateKey <= r.end) || null;
+}
+
+/**
+ * 依優先順序自動判定某日的課表劇本、自由金幣與是否放飛日：
+ * 1. 固定放飛日（如週六）
+ * 2. 行政院國定假日／補假（依 holidayAsChill 開關決定放飛或假日金幣）
+ * 3. 寒暑假／長假起迄區間
+ * 4. 一般上學週課表
+ */
+export function resolveDateAutoSchedule(state, dateKey) {
+  const wd = parseDateKey(dateKey).getDay();
+  const holiday = getTaiwanHoliday(dateKey);
+  const vacation = getVacationRangeForDate(state, dateKey);
+  const isFixedChill = (state.settings.fixedChillDays || []).includes(wd);
+
+  if (isFixedChill) {
+    return {
+      preset: vacation ? 'vacation' : 'school',
+      freeCoins: getDefaultCoinsForDate(state, dateKey, vacation ? 'vacation' : 'school'),
+      chillDay: true,
+      reason: 'fixed_chill',
+      holiday,
+      vacation
+    };
+  }
+
+  if (holiday && holiday.isNationalHoliday) {
+    const asChill = Boolean(state.settings.holidayAsChill);
+    return {
+      preset: 'weekend',
+      freeCoins: SCHEDULE_PRESETS.weekend.defaultCoins,
+      chillDay: asChill,
+      reason: asChill ? 'holiday_chill' : 'holiday',
+      holiday,
+      vacation
+    };
+  }
+
+  if (vacation) {
+    return {
+      preset: 'vacation',
+      freeCoins: state.settings.vacationCoins || 14,
+      chillDay: false,
+      reason: 'vacation',
+      holiday,
+      vacation
+    };
+  }
+
+  const preset = state.settings.activePreset || 'school';
+  return {
+    preset,
+    freeCoins: getDefaultCoinsForDate(state, dateKey, preset),
+    chillDay: false,
+    reason: 'weekday',
+    holiday,
+    vacation
+  };
+}
+
 export function getOrInitDay(state, dateKey) {
+  const auto = resolveDateAutoSchedule(state, dateKey);
   if (!state.days[dateKey]) {
-    const wd = parseDateKey(dateKey).getDay();
-    const isFixedChill = (state.settings.fixedChillDays || []).includes(wd);
-    const preset = state.settings.activePreset || 'school';
     state.days[dateKey] = {
-      preset,
-      freeCoins: getDefaultCoinsForDate(state, dateKey, preset),
-      chillDay: isFixedChill,
+      preset: auto.preset,
+      freeCoins: auto.freeCoins,
+      chillDay: auto.chillDay,
+      manualOverride: false,
       tasks: []
     };
+  } else if (!state.days[dateKey].manualOverride) {
+    // 尚未手動改過該日時，即時響應寒暑假區間、國定假日載入與放飛設定
+    state.days[dateKey].preset = auto.preset;
+    state.days[dateKey].freeCoins = auto.freeCoins;
+    state.days[dateKey].chillDay = auto.chillDay;
   }
   return state.days[dateKey];
 }
 
 /**
- * 唯讀摘要（不建立空物件），供「本週 7 天快選條」與「月曆總覽」呈現每天已排／已完成金幣
+ * 唯讀摘要（不建立空物件），供「本週 7 天快選條」與「月曆總覽」呈現每天已排／已完成金幣、國定假日與寒暑假
  */
 export function getDaySummary(state, dateKey) {
   const day = state.days?.[dateKey];
-  const wd = parseDateKey(dateKey).getDay();
-  const isChill = day ? Boolean(day.chillDay) : (state.settings.fixedChillDays || []).includes(wd);
+  const auto = resolveDateAutoSchedule(state, dateKey);
+  const isChill = day && day.manualOverride ? Boolean(day.chillDay) : auto.chillDay;
   let plannedStudy = 0;
   let doneStudy = 0;
   let plannedPlay = 0;
@@ -351,6 +439,8 @@ export function getDaySummary(state, dateKey) {
   const examsOnDay = (state.exams || []).filter((ex) => ex.date === dateKey && !ex.archived);
   return {
     isChill,
+    holiday: auto.holiday,
+    vacation: auto.vacation,
     plannedStudy,
     doneStudy,
     plannedPlay,
@@ -472,8 +562,8 @@ export function computeStreak(state, todayKey = formatDateKey()) {
   for (let i = 0; i < 90; i++) {
     const key = shiftDateKey(todayKey, -i);
     const day = state.days[key];
-    const wd = parseDateKey(key).getDay();
-    const isChill = day ? day.chillDay : (state.settings.fixedChillDays || []).includes(wd);
+    const auto = resolveDateAutoSchedule(state, key);
+    const isChill = day && day.manualOverride ? Boolean(day.chillDay) : auto.chillDay;
     const hasCompletedStudy = day ? day.tasks.some((t) => t.type === 'study' && t.done) : false;
 
     if (hasCompletedStudy) {

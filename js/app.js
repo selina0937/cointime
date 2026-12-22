@@ -22,6 +22,8 @@ import {
   getDefaultCoinsForDate,
   getOrInitDay,
   getDaySummary,
+  resolveDateAutoSchedule,
+  formatDisplayName,
   getActiveTodayExams,
   isExamArchived,
   generateInterleavedCombo,
@@ -30,6 +32,12 @@ import {
   computeExamSubjectCoins,
   computeRewardBalance
 } from './data.js';
+import {
+  preloadTaiwanHolidays,
+  loadTaiwanHolidaysForYear,
+  isHolidayYearLoaded,
+  getLoadedHolidayYears
+} from './holidays.js';
 import { storage } from './storage.js';
 import { FocusTimer, formatClock } from './timer.js';
 
@@ -139,17 +147,20 @@ function renderHeader() {
   const day = getOrInitDay(appState, currentDateKey);
   const { mode } = appState.settings;
 
+  const displayName = formatDisplayName(appState.settings, cloudUser);
+  const customNickname = String(appState.settings.nickname || '').trim();
+
   const userChip = cloudUser
-    ? `<button data-action="go-settings" class="pill" title="${esc(cloudUser.email || '已登入')}">
+    ? `<button data-action="go-settings" class="pill" title="${esc(cloudUser.displayName || cloudUser.email || '已登入')}">
          <span style="color:var(--rest)">●</span>
-         <span>${esc((cloudUser.displayName || '已同步').slice(0, 5))}</span>
+         <span class="user-name-truncate">${esc(displayName)}</span>
        </button>`
     : cloudAvailable
     ? `<button data-action="google-signin" class="pill" style="border-color:var(--study); color:var(--study)" title="使用 Google 帳號登入同步">
-         <span>G 登入</span>
+         <span>${customNickname ? esc(customNickname) : 'G 登入'}</span>
        </button>`
     : `<button data-action="go-settings" class="pill pill-subtle" title="登入與設定">
-         <span>本機</span>
+         <span class="user-name-truncate">${customNickname ? esc(customNickname) : '本機'}</span>
        </button>`;
 
   header.innerHTML = `
@@ -236,6 +247,8 @@ function renderWeekStrip() {
           let indicator = '';
           if (sum.examsOnDay.length > 0) {
             indicator += '<span title="考試日">🎯</span>';
+          } else if (sum.holiday && sum.holiday.isNationalHoliday && sum.plannedStudy === 0) {
+            indicator += `<span style="color:var(--rest); font-weight:700" title="${esc(sum.holiday.name)}">${esc(sum.holiday.shortName.slice(0, 2))}</span>`;
           } else if (sum.isChill && sum.plannedStudy === 0) {
             indicator += '<span title="放飛日">🌴</span>';
           } else {
@@ -244,6 +257,9 @@ function renderWeekStrip() {
             }
             if (sum.plannedPlay > 0) {
               indicator += `<span class="dot" style="background:var(--play)" title="玩樂 ${sum.plannedPlay} 枚"></span>`;
+            }
+            if (!indicator && sum.vacation) {
+              indicator += `<span title="${esc(sum.vacation.name)}">🏖️</span>`;
             }
           }
 
@@ -294,8 +310,22 @@ function renderTodayExamBanner() {
 
 function renderToday(main) {
   const day = getOrInitDay(appState, currentDateKey);
+  const autoInfo = resolveDateAutoSchedule(appState, currentDateKey);
   const { style, unlockRule, unlockRatio } = appState.settings;
   const { streak } = computeStreak(appState);
+
+  const dayContextBadges = [];
+  if (autoInfo.holiday && autoInfo.holiday.isNationalHoliday) {
+    dayContextBadges.push(`<span class="tag" style="color:var(--rest)">🇹🇼 ${esc(autoInfo.holiday.name)}</span>`);
+  } else if (autoInfo.holiday && autoInfo.holiday.isMakeupWork) {
+    dayContextBadges.push(`<span class="tag muted">🇹🇼 ${esc(autoInfo.holiday.name)}</span>`);
+  }
+  if (autoInfo.vacation) {
+    dayContextBadges.push(`<span class="tag" style="color:var(--play)">🏖️ ${esc(autoInfo.vacation.name)}</span>`);
+  }
+  const dayContextHtml = dayContextBadges.length
+    ? `<div class="row-wrap" style="gap:6px; margin-bottom:6px">${dayContextBadges.join('')}</div>`
+    : '';
 
   const cloudInviteHtml =
     cloudAvailable && !cloudUser
@@ -314,6 +344,10 @@ function renderToday(main) {
   const examBannerHtml = renderTodayExamBanner();
 
   if (day.chillDay) {
+    const chillReasonText =
+      autoInfo.holiday && autoInfo.holiday.isNationalHoliday
+        ? `🇹🇼 今天是 ${esc(autoInfo.holiday.name)}（已套用國定假日放飛）`
+        : '上課跟補習都辛苦了！這段寶貴時間完全屬於你自己。';
     main.innerHTML = `
       ${cloudInviteHtml}
       ${weekStripHtml}
@@ -321,7 +355,7 @@ function renderToday(main) {
         <div style="font-size:3.2rem; line-height:1">🌴</div>
         <h1 class="text-xl font-bold" style="margin:0">今天是合法放飛日！</h1>
         <p class="text-sm muted" style="margin:0; max-width:360px">
-          上課跟補習都辛苦了！這段寶貴時間完全屬於你自己。<br />
+          ${chillReasonText}<br />
           今天不排學習金幣、不計算黑洞，想看影片、打手遊或放空就痛快享受吧！
         </p>
         <div class="chill-badge">
@@ -467,6 +501,7 @@ function renderToday(main) {
     <section class="card stack" style="gap:14px">
       <div class="row">
         <div>
+          ${dayContextHtml}
           <button data-action="cycle-preset" class="pill pill-subtle" style="margin-bottom:6px">
             <span>${presetMeta.label}</span>
             <span class="muted">▾</span>
@@ -526,10 +561,25 @@ function renderCalendarModal() {
   const dt = parseDateKey(calMonthDateKey);
   const year = dt.getFullYear();
   const monthIdx = dt.getMonth();
+  // 僅在尚未快取該年份時才非同步載入並重繪一次（避免已快取年份重複重繪）
+  if (!isHolidayYearLoaded(year)) {
+    loadTaiwanHolidaysForYear(year).then((loaded) => {
+      if (loaded && !document.getElementById('modal-root')?.classList.contains('hidden')) {
+        renderCalendarModal();
+      }
+    });
+  }
   const cells = getMonthCalendarCells(year, monthIdx);
 
   const previewDay = appState.days?.[calPreviewDateKey];
   const previewSum = getDaySummary(appState, calPreviewDateKey);
+  const previewBadges = [];
+  if (previewSum.holiday && previewSum.holiday.isNationalHoliday) {
+    previewBadges.push(`<span class="tag" style="color:var(--rest)">🇹🇼 ${esc(previewSum.holiday.name)}</span>`);
+  }
+  if (previewSum.vacation) {
+    previewBadges.push(`<span class="tag" style="color:var(--play)">🏖️ ${esc(previewSum.vacation.name)}</span>`);
+  }
 
   const previewTasksHtml =
     previewDay && previewDay.tasks && previewDay.tasks.length > 0
@@ -582,8 +632,12 @@ function renderCalendarModal() {
               metaHtml = `<span class="cal-day-meta" style="color:var(--study)">🎯考</span>`;
             } else if (sum.plannedAll > 0) {
               metaHtml = `<span class="cal-day-meta" style="color:${sum.doneAll >= sum.plannedAll ? 'var(--rest)' : 'var(--study)'}">${sum.doneAll}/${sum.plannedAll}</span>`;
+            } else if (sum.holiday && sum.holiday.isNationalHoliday) {
+              metaHtml = `<span class="cal-day-meta" style="color:var(--rest)">${esc(sum.holiday.shortName)}</span>`;
             } else if (sum.isChill) {
               metaHtml = `<span class="cal-day-meta">🌴</span>`;
+            } else if (sum.vacation) {
+              metaHtml = `<span class="cal-day-meta" style="color:var(--play)">🏖️</span>`;
             }
 
             return `
@@ -598,6 +652,8 @@ function renderCalendarModal() {
 
       <div class="text-xs muted row-wrap" style="gap:10px">
         <span>數字＝已完成／已排金幣</span>
+        <span>🇹🇼 國定假日</span>
+        <span>🏖️ 寒暑假</span>
         <span>🌴 放飛日</span>
         <span>🎯 考試日</span>
       </div>
@@ -610,6 +666,7 @@ function renderCalendarModal() {
             前往這一天安排 ›
           </button>
         </div>
+        ${previewBadges.length ? `<div class="row-wrap" style="gap:6px">${previewBadges.join('')}</div>` : ''}
         <div class="stack" style="gap:6px; max-height:160px; overflow-y:auto">
           ${previewTasksHtml}
         </div>
@@ -1096,7 +1153,20 @@ function renderSettings(main) {
     </div>
 
     <!-- Account & Sync -->
-    <section class="card">${cloudCardHtml}</section>
+    <section class="card stack" style="gap:12px">
+      ${cloudCardHtml}
+      <div class="divider"></div>
+      <form id="nickname-form" class="setting-row" style="gap:8px">
+        <div class="setting-copy">
+          <div class="text-sm font-bold">🏷️ 頂部顯示暱稱（選填）</div>
+          <div class="text-xs muted">留空會自動顯示 Google 名字（如 ${esc(cloudUser?.displayName ? formatDisplayName({ nickname: '' }, cloudUser) : 'Selina')}）</div>
+        </div>
+        <div class="row" style="gap:6px; flex:1 1 170px">
+          <input id="nickname-input" class="input" type="text" maxlength="20" placeholder="例：Selina / 小明" value="${esc(s.nickname || '')}" style="padding:7px 10px" />
+          <button type="submit" class="btn btn-subtle text-xs" style="padding:8px 12px">儲存</button>
+        </div>
+      </form>
+    </section>
 
     <!-- Font Size & Eye-care Theme -->
     <section class="card stack" style="gap:14px">
@@ -1243,6 +1313,51 @@ function renderSettings(main) {
           data-action="vacation-coin-input"
           class="input" style="width:82px; padding:7px 8px; text-align:center" />
       </div>
+
+      <div class="divider"></div>
+
+      <!-- Taiwan DGPA National Holidays -->
+      <div class="row">
+        <div style="min-width:0">
+          <div class="text-sm font-bold">🇹🇼 國定假日／補假預設為放飛日</div>
+          <div class="text-xs muted">
+            已自動同步行政院人事行政總處行事曆（${getLoadedHolidayYears().length ? getLoadedHolidayYears().join('、') + ' 年' : '內建 2026–2027 年'}）• 關閉＝自動給假日金幣；開啟＝自動變放飛日
+          </div>
+        </div>
+        <button data-action="toggle-setting" data-key="holidayAsChill" class="switch ${s.holidayAsChill ? 'on' : ''}" aria-label="切換國定假日預設放飛">
+          <span class="switch-knob"></span>
+        </button>
+      </div>
+
+      <div class="divider"></div>
+
+      <!-- Vacation Date Ranges -->
+      <div class="stack" style="gap:8px">
+        <div class="row">
+          <div>
+            <div class="text-sm font-bold">📆 寒暑假／長假區間（自動切換課表）</div>
+            <div class="text-xs muted">區間內自動套用寒暑假金幣，開學後自動切回上學日常</div>
+          </div>
+          <button data-action="open-add-vacation" class="pill pill-subtle">＋ 新增區間</button>
+        </div>
+        ${
+          (s.vacationRanges || []).length
+            ? (s.vacationRanges || [])
+                .map(
+                  (r) => `
+                <div class="menu-card" style="cursor:default; padding:10px 12px">
+                  <div style="min-width:0">
+                    <div class="text-sm font-bold">🏖️ ${esc(r.name)}</div>
+                    <div class="text-xs muted">${esc(r.start)} ～ ${esc(r.end)}</div>
+                  </div>
+                  <button data-action="delete-vacation" data-id="${esc(r.id)}" class="text-xs muted" style="padding:4px 6px">刪除</button>
+                </div>
+              `
+                )
+                .join('')
+            : `<div class="text-xs muted">尚未設定寒暑假區間，點右上角「＋ 新增區間」即可加入。</div>`
+        }
+      </div>
     </section>
 
     <!-- Backup -->
@@ -1260,6 +1375,17 @@ function renderSettings(main) {
       </div>
     </section>
   `;
+
+  const nickForm = document.getElementById('nickname-form');
+  if (nickForm) {
+    nickForm.onsubmit = (e) => {
+      e.preventDefault();
+      const val = document.getElementById('nickname-input')?.value.trim() || '';
+      appState.settings.nickname = val.slice(0, 20);
+      saveAndRender();
+      showToast(val ? `🏷️ 已將顯示名稱設為「${val}」` : '🏷️ 已恢復使用 Google 名字');
+    };
+  }
 
   const fileInput = document.getElementById('import-file-input');
   if (fileInput) {
@@ -1617,6 +1743,62 @@ function openUnitConfigModal(examId, sIdx) {
   };
 }
 
+function openAddVacationModal() {
+  const root = document.getElementById('modal-root');
+  const todayKey = formatDateKey();
+  const nextWeekKey = shiftDateKey(todayKey, 14);
+  root.innerHTML = `
+    <form id="add-vacation-form" class="sheet" data-stop-close="1">
+      <div class="row" style="padding-bottom:8px; border-bottom:1px solid var(--border)">
+        <div class="text-base font-bold">🏖️ 新增寒暑假／長假區間</div>
+        <button type="button" data-action="close-modal" class="pill pill-subtle">關閉</button>
+      </div>
+      <div class="stack" style="gap:6px">
+        <label class="text-sm font-semibold">假期名稱</label>
+        <input id="vac-name-input" class="input" type="text" placeholder="例：2027 寒假 / 2027 暑假 / 校外教學週" required maxlength="24" />
+      </div>
+      <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px">
+        <div class="stack" style="gap:6px">
+          <label class="text-sm font-semibold">開始日期</label>
+          <input id="vac-start-input" class="input" type="date" value="${todayKey}" required />
+        </div>
+        <div class="stack" style="gap:6px">
+          <label class="text-sm font-semibold">結束日期</label>
+          <input id="vac-end-input" class="input" type="date" value="${nextWeekKey}" required />
+        </div>
+      </div>
+      <div class="text-xs muted">設定後，這段期間內會自動套用「寒暑假預設金幣」，結束隔天自動切回「上學日常」。</div>
+      <button type="submit" class="btn btn-primary">儲存假期區間</button>
+    </form>
+  `;
+  root.classList.remove('hidden');
+
+  document.getElementById('add-vacation-form').onsubmit = (e) => {
+    e.preventDefault();
+    const name = document.getElementById('vac-name-input').value.trim();
+    const start = document.getElementById('vac-start-input').value;
+    const end = document.getElementById('vac-end-input').value;
+    if (!name || !start || !end) return;
+    if (end < start) {
+      showToast('結束日期不能早於開始日期喔！');
+      return;
+    }
+    if (!Array.isArray(appState.settings.vacationRanges)) {
+      appState.settings.vacationRanges = [];
+    }
+    appState.settings.vacationRanges.push({
+      id: `vac-${Date.now()}`,
+      name,
+      start,
+      end
+    });
+    appState.settings.vacationRanges.sort((a, b) => a.start.localeCompare(b.start));
+    closeModal();
+    saveAndRender();
+    showToast(`🏖️ 已加入「${name}」區間！`);
+  };
+}
+
 function openAddRewardModal() {
   const root = document.getElementById('modal-root');
   root.innerHTML = `
@@ -1907,6 +2089,7 @@ document.addEventListener('click', async (e) => {
     case 'toggle-chill': {
       const day = getOrInitDay(appState, currentDateKey);
       day.chillDay = !day.chillDay;
+      day.manualOverride = true;
       saveAndRender();
       showToast(day.chillDay ? '🌴 已開啟放飛日盾牌，安心放鬆！' : '🪙 已切換回一般金幣日');
       break;
@@ -1918,6 +2101,7 @@ document.addEventListener('click', async (e) => {
       const nextPreset = keys[(keys.indexOf(day.preset) + 1) % keys.length];
       day.preset = nextPreset;
       day.freeCoins = getDefaultCoinsForDate(appState, currentDateKey, nextPreset);
+      day.manualOverride = true;
       appState.settings.activePreset = nextPreset;
       saveAndRender();
       showToast(`已切換為 ${SCHEDULE_PRESETS[nextPreset].label}（預設 ${day.freeCoins} 枚）`);
@@ -1928,6 +2112,7 @@ document.addEventListener('click', async (e) => {
       const day = getOrInitDay(appState, currentDateKey);
       const delta = Number(btn.dataset.delta) || 0;
       day.freeCoins = Math.max(1, Math.min(24, day.freeCoins + delta));
+      day.manualOverride = true;
       saveAndRender();
       break;
     }
@@ -2145,6 +2330,18 @@ document.addEventListener('click', async (e) => {
       saveAndRender();
       break;
 
+    case 'open-add-vacation':
+      openAddVacationModal();
+      break;
+
+    case 'delete-vacation':
+      appState.settings.vacationRanges = (appState.settings.vacationRanges || []).filter(
+        (r) => r.id !== btn.dataset.id
+      );
+      saveAndRender();
+      showToast('已刪除該假期區間');
+      break;
+
     case 'open-add-reward':
       openAddRewardModal();
       break;
@@ -2222,6 +2419,11 @@ document.addEventListener('change', (e) => {
 async function bootstrap() {
   applyTheme();
   renderAll();
+
+  // 自動抓取並快取今年與明年的台灣行政院國定假日與補假
+  preloadTaiwanHolidays(new Date().getFullYear(), () => {
+    renderAll();
+  });
 
   if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
     navigator.serviceWorker.register('./sw.js').catch(() => {});

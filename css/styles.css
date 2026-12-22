@@ -258,6 +258,14 @@ button {
   font-size: 15px;
 }
 
+.user-name-truncate {
+  display: inline-block;
+  max-width: 112px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  vertical-align: bottom;
+}
+
 .app-main {
   flex: 1;
   padding: 4px 14px calc(98px + env(safe-area-inset-bottom));
