@@ -1,21 +1,22 @@
 /* ==========================================================================
-   金幣時間 CoinTime — 護眼美學設計系統 (8 款日／夜護眼主題 + RWD Mobile-First)
+   金幣時間 CoinTime v2 — 護眼美學設計系統 (8 款日／夜主題 + 3 段護眼字體縮放)
    ========================================================================== */
 
 :root {
+  --font-scale: 1;
   --bg: #141B24;
   --card: #1C2532;
   --subtle: #232F40;
   --border: #2D3C50;
   --text: #E2E8F0;
-  --muted: #94A3B8;
+  --muted: #9AA9BE;
   --study: #E5AE44;
   --study-ink: #1B1508;
   --play: #5BA3E6;
   --play-ink: #0D1B2A;
   --rest: #52B788;
   --rest-ink: #0D2017;
-  --hole: #948FA6;
+  --hole: #9C96B0;
   --hole-ink: #191820;
   --danger: #D97373;
   --shadow: 0 8px 28px rgba(0, 0, 0, 0.24);
@@ -26,6 +27,19 @@
   --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 }
 
+/* ---------- 3-Step Eye-Care Font Scale ---------- */
+html[data-font="normal"] {
+  font-size: 16px;
+}
+
+html[data-font="large"] {
+  font-size: 18px;
+}
+
+html[data-font="xlarge"] {
+  font-size: 20px;
+}
+
 /* ---------- Day Palettes ---------- */
 body[data-palette="warm-paper"] {
   --bg: #F6F3EC;
@@ -33,14 +47,14 @@ body[data-palette="warm-paper"] {
   --subtle: #EDE7DC;
   --border: #E2D9C9;
   --text: #2D2A26;
-  --muted: #70695F;
+  --muted: #6B6359;
   --study: #D4921E;
   --study-ink: #FFFDF8;
   --play: #357ABD;
   --play-ink: #F8FBFF;
   --rest: #368B65;
   --rest-ink: #F7FCF9;
-  --hole: #7D7888;
+  --hole: #767082;
   --hole-ink: #FAF9FC;
   --shadow: 0 8px 24px rgba(45, 42, 38, 0.06);
 }
@@ -51,14 +65,14 @@ body[data-palette="mist-blue"] {
   --subtle: #E3ECF3;
   --border: #D4DFEB;
   --text: #212B38;
-  --muted: #5F6F82;
+  --muted: #5A6B7E;
   --study: #CC8A1A;
   --study-ink: #FFFDF8;
   --play: #2F76BA;
   --play-ink: #F8FBFF;
   --rest: #318765;
   --rest-ink: #F7FCF9;
-  --hole: #767A8C;
+  --hole: #707587;
   --hole-ink: #FAF9FC;
   --shadow: 0 8px 24px rgba(33, 43, 56, 0.06);
 }
@@ -69,14 +83,14 @@ body[data-palette="sage-green"] {
   --subtle: #E0EAE1;
   --border: #D0DFD2;
   --text: #223026;
-  --muted: #5C7062;
+  --muted: #576B5D;
   --study: #CA8B1E;
   --study-ink: #FFFDF8;
   --play: #367BB8;
   --play-ink: #F8FBFF;
   --rest: #2E855F;
   --rest-ink: #F7FCF9;
-  --hole: #767D7C;
+  --hole: #707877;
   --hole-ink: #FAF9FC;
   --shadow: 0 8px 24px rgba(34, 48, 38, 0.06);
 }
@@ -87,14 +101,14 @@ body[data-palette="soft-sand"] {
   --subtle: #E9DFD6;
   --border: #DDD1C5;
   --text: #2F2925;
-  --muted: #756A61;
+  --muted: #6F645B;
   --study: #C8891E;
   --study-ink: #FFFDF8;
   --play: #3A77B0;
   --play-ink: #F8FBFF;
   --rest: #3A8865;
   --rest-ink: #F7FCF9;
-  --hole: #7E7479;
+  --hole: #786E73;
   --hole-ink: #FAF9FC;
   --shadow: 0 8px 24px rgba(47, 41, 37, 0.06);
 }
@@ -106,14 +120,14 @@ body[data-palette="deep-navy"] {
   --subtle: #232F40;
   --border: #2D3C50;
   --text: #E2E8F0;
-  --muted: #94A3B8;
+  --muted: #9BAAC0;
   --study: #E5AE44;
   --study-ink: #1B1508;
   --play: #5BA3E6;
   --play-ink: #0D1B2A;
   --rest: #52B788;
   --rest-ink: #0D2017;
-  --hole: #948FA6;
+  --hole: #9B95AD;
   --hole-ink: #191820;
 }
 
@@ -123,14 +137,14 @@ body[data-palette="warm-charcoal"] {
   --subtle: #2D3037;
   --border: #383C45;
   --text: #E6E4DF;
-  --muted: #9CA0A8;
+  --muted: #A4A8B0;
   --study: #E5AE44;
   --study-ink: #1B1508;
   --play: #5FA6E8;
   --play-ink: #0D1B2A;
   --rest: #55B88E;
   --rest-ink: #0D2017;
-  --hole: #9894A8;
+  --hole: #A09CB0;
   --hole-ink: #191820;
 }
 
@@ -140,14 +154,14 @@ body[data-palette="night-pine"] {
   --subtle: #25342F;
   --border: #30433C;
   --text: #E1EAE5;
-  --muted: #93A89D;
+  --muted: #9BB0A5;
   --study: #E4AE48;
   --study-ink: #1B1508;
   --play: #5CA5E4;
   --play-ink: #0D1B2A;
   --rest: #54BA8F;
   --rest-ink: #0D2017;
-  --hole: #909996;
+  --hole: #98A19E;
   --hole-ink: #191820;
 }
 
@@ -157,14 +171,14 @@ body[data-palette="espresso-dark"] {
   --subtle: #332C28;
   --border: #423934;
   --text: #EAE3DC;
-  --muted: #A69A90;
+  --muted: #AEA298;
   --study: #E5AC48;
   --study-ink: #1B1508;
   --play: #62A2DC;
   --play-ink: #0D1B2A;
   --rest: #58B48A;
   --rest-ink: #0D2017;
-  --hole: #9E9399;
+  --hole: #A69BA1;
   --hole-ink: #191820;
 }
 
@@ -179,13 +193,16 @@ html, body {
   background-color: var(--bg);
   color: var(--text);
   font-family: var(--font-sans);
-  font-size: 15px;
-  line-height: 1.5;
+  line-height: 1.55;
   -webkit-font-smoothing: antialiased;
   transition: background-color 240ms ease, color 240ms ease;
 }
 
-button, input, select {
+body {
+  font-size: 1rem;
+}
+
+button, input, select, textarea {
   font-family: inherit;
   color: inherit;
 }
@@ -205,7 +222,7 @@ button {
 /* ---------- App Layout ---------- */
 .app-shell {
   min-height: 100dvh;
-  max-width: 680px;
+  max-width: 700px;
   margin: 0 auto;
   display: flex;
   flex-direction: column;
@@ -216,18 +233,37 @@ button {
   position: sticky;
   top: 0;
   z-index: 20;
-  padding: calc(12px + env(safe-area-inset-top)) 16px 10px;
-  background-color: color-mix(in srgb, var(--bg) 90%, transparent);
+  padding: calc(10px + env(safe-area-inset-top)) 14px 10px;
+  background-color: color-mix(in srgb, var(--bg) 92%, transparent);
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
 }
 
+.header-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.header-row .pill {
+  font-size: clamp(12.5px, 0.78rem, 15px);
+  padding: 5px 9px;
+}
+
+.header-row .btn-icon {
+  width: 31px;
+  height: 31px;
+  font-size: 15px;
+}
+
 .app-main {
   flex: 1;
-  padding: 4px 16px calc(96px + env(safe-area-inset-bottom));
+  padding: 4px 14px calc(98px + env(safe-area-inset-bottom));
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: 14px;
 }
 
 .app-nav {
@@ -236,13 +272,13 @@ button {
   left: 50%;
   transform: translateX(-50%);
   width: 100%;
-  max-width: 680px;
+  max-width: 700px;
   z-index: 30;
-  background-color: color-mix(in srgb, var(--card) 94%, transparent);
+  background-color: color-mix(in srgb, var(--card) 95%, transparent);
   backdrop-filter: blur(16px);
   -webkit-backdrop-filter: blur(16px);
   border-top: 1px solid var(--border);
-  padding: 8px 12px calc(10px + env(safe-area-inset-bottom));
+  padding: 7px 10px calc(10px + env(safe-area-inset-bottom));
   display: grid;
   gap: 6px;
 }
@@ -256,8 +292,8 @@ button {
   padding: 6px 4px;
   border-radius: 14px;
   color: var(--muted);
-  font-size: 12px;
-  font-weight: 500;
+  font-size: 0.8rem;
+  font-weight: 600;
   transition: background-color 160ms ease, color 160ms ease;
 }
 
@@ -268,22 +304,34 @@ button {
 }
 
 .nav-icon {
-  font-size: 18px;
+  font-size: 1.15rem;
   line-height: 1.1;
 }
 
-/* ---------- Cards & Common Components ---------- */
+/* ---------- Typography Scale (all rem so font switcher scales cleanly!) ---------- */
+.text-xs { font-size: 0.82rem; }
+.text-sm { font-size: 0.92rem; }
+.text-base { font-size: 1rem; }
+.text-lg { font-size: 1.18rem; }
+.text-xl { font-size: 1.38rem; }
+.text-2xl { font-size: 1.75rem; }
+.font-semibold { font-weight: 600; }
+.font-bold { font-weight: 700; }
+.muted { color: var(--muted); }
+.mono { font-family: var(--font-mono); }
+
+/* ---------- Cards & Layout Primitives ---------- */
 .card {
   background-color: var(--card);
   border: 1px solid var(--border);
   border-radius: var(--radius-xl);
-  padding: 18px;
+  padding: 16px 18px;
   box-shadow: var(--shadow);
   transition: background-color 220ms ease, border-color 220ms ease;
 }
 
 .card-compact {
-  padding: 14px 16px;
+  padding: 12px 14px;
   border-radius: var(--radius-lg);
 }
 
@@ -307,24 +355,14 @@ button {
   gap: 10px;
 }
 
-.text-xs { font-size: 12px; }
-.text-sm { font-size: 13.5px; }
-.text-base { font-size: 15px; }
-.text-lg { font-size: 18px; }
-.text-xl { font-size: 22px; }
-.text-2xl { font-size: 28px; }
-.font-semibold { font-weight: 600; }
-.font-bold { font-weight: 700; }
-.muted { color: var(--muted); }
-.mono { font-family: var(--font-mono); }
-
+/* ---------- Pills, Buttons, Tags ---------- */
 .pill {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  padding: 5px 10px;
+  padding: 6px 11px;
   border-radius: 999px;
-  font-size: 12px;
+  font-size: 0.82rem;
   font-weight: 600;
   white-space: nowrap;
   flex-shrink: 0;
@@ -350,7 +388,7 @@ button {
   gap: 6px;
   padding: 10px 16px;
   border-radius: 14px;
-  font-size: 13.5px;
+  font-size: 0.92rem;
   font-weight: 700;
   white-space: nowrap;
   flex-shrink: 0;
@@ -359,6 +397,11 @@ button {
 
 .btn:active {
   transform: scale(0.97);
+}
+
+.btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
 }
 
 .btn-primary {
@@ -378,9 +421,9 @@ button {
 }
 
 .btn-icon {
-  width: 32px;
-  height: 32px;
-  border-radius: 10px;
+  width: 34px;
+  height: 34px;
+  border-radius: 11px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -388,12 +431,166 @@ button {
   background-color: var(--subtle);
   color: var(--text);
   font-weight: 700;
-  font-size: 15px;
+  font-size: 1rem;
 }
 
 .btn-icon:active {
   transform: scale(0.94);
 }
+
+.tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 9px;
+  border-radius: 8px;
+  font-size: 0.78rem;
+  font-weight: 600;
+  background-color: var(--subtle);
+  white-space: nowrap;
+}
+
+/* ---------- Week Quick-Select Strip (Today Overview) ---------- */
+.week-strip {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 5px;
+  background-color: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 18px;
+  padding: 8px 6px;
+}
+
+.week-cell {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  padding: 6px 2px;
+  border-radius: 12px;
+  border: 1.5px solid transparent;
+  transition: background-color 150ms ease, border-color 150ms ease;
+}
+
+.week-cell.is-selected {
+  background-color: var(--subtle);
+  border-color: var(--study);
+}
+
+.week-cell.is-today:not(.is-selected) {
+  border-color: var(--border);
+}
+
+.week-cell-wd {
+  font-size: 0.72rem;
+  color: var(--muted);
+  font-weight: 600;
+}
+
+.week-cell-num {
+  font-size: 0.92rem;
+  font-weight: 700;
+  line-height: 1.15;
+}
+
+.week-dots {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  min-height: 12px;
+  font-size: 0.68rem;
+}
+
+.dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  display: inline-block;
+}
+
+/* ---------- Exam Banner Pill on Today ---------- */
+.exam-today-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  padding: 11px 14px;
+  border-radius: 16px;
+  background-color: var(--card);
+  border: 1px solid color-mix(in srgb, var(--study) 45%, var(--border));
+  text-align: left;
+  transition: border-color 160ms ease, transform 120ms ease;
+}
+
+.exam-today-banner:active {
+  transform: scale(0.99);
+}
+
+/* ---------- Month Calendar Grid (Overview & Report Heatmap) ---------- */
+.cal-grid {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 5px;
+}
+
+.cal-head {
+  text-align: center;
+  font-size: 0.76rem;
+  font-weight: 700;
+  color: var(--muted);
+  padding-bottom: 4px;
+}
+
+.cal-day {
+  min-height: 52px;
+  padding: 5px 3px;
+  border-radius: 12px;
+  border: 1.5px solid var(--border);
+  background-color: var(--bg);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  gap: 2px;
+  transition: border-color 150ms ease, background-color 150ms ease;
+}
+
+.cal-day.selected {
+  border-color: var(--study);
+  background-color: var(--subtle);
+}
+
+.cal-day.today {
+  box-shadow: inset 0 0 0 1px var(--play);
+}
+
+.cal-day.empty {
+  border-color: transparent;
+  background-color: transparent;
+  cursor: default;
+}
+
+.cal-day-num {
+  font-size: 0.85rem;
+  font-weight: 700;
+  line-height: 1.1;
+}
+
+.cal-day-meta {
+  font-size: 0.68rem;
+  font-weight: 700;
+  line-height: 1.1;
+  white-space: nowrap;
+}
+
+/* Heatmap levels */
+.heat-0 { background-color: var(--bg); }
+.heat-1 { background-color: color-mix(in srgb, var(--study) 20%, var(--bg)); border-color: color-mix(in srgb, var(--study) 38%, var(--border)); }
+.heat-2 { background-color: color-mix(in srgb, var(--study) 42%, var(--bg)); border-color: color-mix(in srgb, var(--study) 62%, var(--border)); }
+.heat-3 { background-color: color-mix(in srgb, var(--study) 68%, var(--bg)); border-color: var(--study); }
 
 /* ---------- Coin Visuals ---------- */
 .coin-grid {
@@ -403,13 +600,13 @@ button {
 }
 
 .coin-token {
-  width: 32px;
-  height: 32px;
+  width: 34px;
+  height: 34px;
   border-radius: 50%;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  font-size: 12px;
+  font-size: 0.8rem;
   font-weight: 800;
   border: 2px solid var(--border);
   transition: transform 180ms ease;
@@ -446,11 +643,11 @@ button {
   display: flex;
   flex-direction: column;
   gap: 10px;
-  transition: opacity 180ms ease, border-color 180ms ease, transform 140ms ease;
+  transition: opacity 180ms ease, border-color 180ms ease;
 }
 
 .task-card.is-done {
-  opacity: 0.72;
+  opacity: 0.74;
 }
 
 .task-card.is-done .task-title {
@@ -458,14 +655,14 @@ button {
 }
 
 .task-check {
-  width: 30px;
-  height: 30px;
+  width: 32px;
+  height: 32px;
   border-radius: 10px;
   border: 2px solid var(--border);
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  font-size: 14px;
+  font-size: 0.95rem;
   font-weight: 800;
   flex-shrink: 0;
   transition: background-color 160ms ease, transform 120ms ease;
@@ -479,26 +676,16 @@ button {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex-wrap: wrap;
   gap: 8px;
   padding-top: 10px;
   border-top: 1px solid var(--border);
-  font-size: 12.5px;
-}
-
-.tag {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 2px 8px;
-  border-radius: 8px;
-  font-size: 11.5px;
-  font-weight: 600;
-  background-color: var(--subtle);
+  font-size: 0.85rem;
 }
 
 /* ---------- Progress Bars & Unit Grid ---------- */
 .bar-track {
-  height: 10px;
+  height: 11px;
   border-radius: 999px;
   background-color: var(--subtle);
   overflow: hidden;
@@ -514,14 +701,14 @@ button {
 
 .unit-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(40px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(42px, 1fr));
   gap: 6px;
 }
 
 .unit-tile {
-  height: 34px;
+  height: 36px;
   border-radius: 10px;
-  font-size: 12.5px;
+  font-size: 0.84rem;
   font-weight: 700;
   background-color: var(--subtle);
   color: var(--muted);
@@ -561,8 +748,8 @@ button {
 
 /* ---------- Toggle Switch ---------- */
 .switch {
-  width: 46px;
-  height: 26px;
+  width: 48px;
+  height: 28px;
   border-radius: 999px;
   background-color: var(--subtle);
   border: 1px solid var(--border);
@@ -577,8 +764,8 @@ button {
 }
 
 .switch-knob {
-  width: 20px;
-  height: 20px;
+  width: 22px;
+  height: 22px;
   border-radius: 50%;
   background-color: #FFFFFF;
   position: absolute;
@@ -603,7 +790,7 @@ button {
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 10px;
+  padding: 11px;
   border-radius: 14px;
   border: 1.5px solid var(--border);
   background-color: var(--bg);
@@ -616,8 +803,8 @@ button {
 }
 
 .palette-swatch {
-  width: 30px;
-  height: 30px;
+  width: 32px;
+  height: 32px;
   border-radius: 10px;
   border: 1px solid rgba(128, 128, 128, 0.35);
   display: inline-flex;
@@ -627,8 +814,8 @@ button {
 }
 
 .palette-dot {
-  width: 12px;
-  height: 12px;
+  width: 13px;
+  height: 13px;
   border-radius: 50%;
 }
 
@@ -640,7 +827,7 @@ button {
   border: 1px solid var(--border);
   background-color: var(--bg);
   color: var(--text);
-  font-size: 14px;
+  font-size: 0.95rem;
   outline: none;
   transition: border-color 160ms ease;
 }
@@ -654,7 +841,7 @@ button {
   position: fixed;
   inset: 0;
   z-index: 60;
-  background-color: rgba(0, 0, 0, 0.52);
+  background-color: rgba(0, 0, 0, 0.54);
   display: flex;
   align-items: flex-end;
   justify-content: center;
@@ -671,8 +858,8 @@ button {
 
 .sheet {
   width: 100%;
-  max-width: 560px;
-  max-height: 88dvh;
+  max-width: 580px;
+  max-height: 90dvh;
   overflow-y: auto;
   background-color: var(--card);
   border: 1px solid var(--border);
@@ -707,8 +894,8 @@ button {
 }
 
 .timer-ring {
-  width: 230px;
-  height: 230px;
+  width: 240px;
+  height: 240px;
   border-radius: 50%;
   background-color: var(--card);
   border: 5px solid var(--study);
@@ -718,12 +905,11 @@ button {
   justify-content: center;
   gap: 6px;
   box-shadow: var(--shadow);
-  position: relative;
 }
 
 .timer-clock {
   font-family: var(--font-mono);
-  font-size: 46px;
+  font-size: 2.9rem;
   font-weight: 800;
   letter-spacing: 0.04em;
   line-height: 1.1;
@@ -732,15 +918,15 @@ button {
 /* ---------- Toast ---------- */
 .toast {
   position: fixed;
-  bottom: calc(78px + env(safe-area-inset-bottom));
+  bottom: calc(80px + env(safe-area-inset-bottom));
   left: 50%;
   transform: translateX(-50%);
   z-index: 90;
-  padding: 10px 16px;
+  padding: 10px 18px;
   border-radius: 999px;
   background-color: var(--text);
   color: var(--bg);
-  font-size: 13px;
+  font-size: 0.88rem;
   font-weight: 600;
   box-shadow: 0 10px 28px rgba(0, 0, 0, 0.28);
   max-width: 90vw;
@@ -761,25 +947,15 @@ button {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 7px 14px;
+  padding: 8px 14px;
   border-radius: 999px;
   background-color: var(--subtle);
   color: var(--rest);
-  font-size: 12.5px;
+  font-size: 0.85rem;
   font-weight: 700;
 }
 
-/* ---------- Animations ---------- */
-@keyframes fadeIn {
-  from { opacity: 0; }
-  to { opacity: 1; }
-}
-
-@keyframes slideUp {
-  from { transform: translateY(24px); opacity: 0.6; }
-  to { transform: translateY(0); opacity: 1; }
-}
-
+/* ---------- Segmented & Menu Cards ---------- */
 .divider {
   height: 1px;
   background-color: var(--border);
@@ -798,9 +974,9 @@ button {
 }
 
 .segmented button {
-  padding: 7px 11px;
+  padding: 7px 12px;
   border-radius: 10px;
-  font-size: 12px;
+  font-size: 0.84rem;
   font-weight: 600;
   white-space: nowrap;
   color: var(--muted);
@@ -816,7 +992,7 @@ button {
 .menu-card {
   width: 100%;
   text-align: left;
-  padding: 12px 14px;
+  padding: 13px 14px;
   border-radius: 16px;
   border: 1px solid var(--border);
   background-color: var(--bg);
@@ -841,5 +1017,29 @@ button {
   border: 1.5px dashed var(--border);
   border-radius: var(--radius-lg);
   color: var(--muted);
-  font-size: 13.5px;
+  font-size: 0.92rem;
+}
+
+/* ---------- Setting Row Wrapping Safety for Large Fonts ---------- */
+.setting-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.setting-copy {
+  flex: 1 1 180px;
+  min-width: 0;
+}
+
+@keyframes fadeIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes slideUp {
+  from { transform: translateY(24px); opacity: 0.6; }
+  to { transform: translateY(0); opacity: 1; }
 }

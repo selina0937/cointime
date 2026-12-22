@@ -1,5 +1,5 @@
 /**
- * 金幣時間 CoinTime — 核心資料模型、護眼色票、分科任務菜單與演算法
+ * 金幣時間 CoinTime v2 — 核心資料模型、護眼色票、分科任務菜單與週／月／年統計演算法
  */
 
 export const PALETTES = {
@@ -17,13 +17,18 @@ export const PALETTES = {
   ]
 };
 
+export const FONT_SIZES = [
+  { id: 'normal', label: '標準', desc: '清晰好讀（16px）' },
+  { id: 'large', label: '舒適大字', desc: '閱讀更省力（18px）' },
+  { id: 'xlarge', label: '超大護眼', desc: '遠看也清楚（20px）' }
+];
+
 export const SCHEDULE_PRESETS = {
   school: {
     id: 'school',
     label: '🏫 上學日常',
     desc: '依週課表自動扣除上課與補習',
-    // 0=日, 1=一 ... 6=六
-    byWeekday: [12, 5, 6, 5, 6, 7, 10]
+    byWeekday: [12, 5, 6, 5, 6, 7, 10] // 0=日, 1=一 ... 6=六
   },
   weekend: {
     id: 'weekend',
@@ -46,7 +51,7 @@ export const SCHEDULE_PRESETS = {
 };
 
 export const WEEKDAY_NAMES = ['日', '一', '二', '三', '四', '五', '六'];
-
+export const MON_FIRST_LABELS = ['一', '二', '三', '四', '五', '六', '日'];
 export const CRAM_SUB_SUBJECTS = ['數學', '自然', '英文', '國文', '綜合'];
 
 export const SUBJECT_MENU = [
@@ -164,6 +169,7 @@ export function getPaletteById(mode, id) {
   return list.find((p) => p.id === id) || list[0];
 }
 
+/* ---------- Date Utilities ---------- */
 export function formatDateKey(date = new Date()) {
   const y = date.getFullYear();
   const m = String(date.getMonth() + 1).padStart(2, '0');
@@ -182,6 +188,43 @@ export function shiftDateKey(key, deltaDays) {
   return formatDateKey(dt);
 }
 
+export function shiftMonthKey(key, deltaMonths) {
+  const dt = parseDateKey(key);
+  const next = new Date(dt.getFullYear(), dt.getMonth() + deltaMonths, 1);
+  return formatDateKey(next);
+}
+
+export function shiftYearKey(key, deltaYears) {
+  const dt = parseDateKey(key);
+  const next = new Date(dt.getFullYear() + deltaYears, dt.getMonth(), 1);
+  return formatDateKey(next);
+}
+
+export function getMondayOfWeek(key) {
+  const dt = parseDateKey(key);
+  const wd = dt.getDay(); // 0=Sun, 1=Mon...
+  const diff = wd === 0 ? -6 : 1 - wd;
+  return shiftDateKey(key, diff);
+}
+
+export function getWeekDates(mondayKey) {
+  return Array.from({ length: 7 }, (_, i) => shiftDateKey(mondayKey, i));
+}
+
+export function getMonthCalendarCells(year, monthIndex) {
+  const firstDay = new Date(year, monthIndex, 1);
+  const daysInMonth = new Date(year, monthIndex + 1, 0).getDate();
+  const firstWd = firstDay.getDay(); // 0=Sun -> index 6 in Mon-first
+  const leadingBlanks = firstWd === 0 ? 6 : firstWd - 1;
+
+  const cells = [];
+  for (let i = 0; i < leadingBlanks; i++) cells.push(null);
+  for (let d = 1; d <= daysInMonth; d++) {
+    cells.push(formatDateKey(new Date(year, monthIndex, d)));
+  }
+  return cells;
+}
+
 export function formatReadableDate(key) {
   const today = formatDateKey();
   const dt = parseDateKey(key);
@@ -190,7 +233,7 @@ export function formatReadableDate(key) {
   if (key === today) return `今天 ${shortDate}(${wk})`;
   if (key === shiftDateKey(today, -1)) return `昨天 ${shortDate}(${wk})`;
   if (key === shiftDateKey(today, 1)) return `明天 ${shortDate}(${wk})`;
-  return `${shortDate} (${wk})`;
+  return `${dt.getFullYear() !== parseDateKey(today).getFullYear() ? dt.getFullYear() + '/' : ''}${shortDate}(${wk})`;
 }
 
 export function daysBetween(fromKey, toKey) {
@@ -199,25 +242,27 @@ export function daysBetween(fromKey, toKey) {
   return Math.round((b.getTime() - a.getTime()) / 86400000);
 }
 
+/* ---------- Default State ---------- */
 export function createDefaultState() {
   const todayKey = formatDateKey();
   const midtermDate = shiftDateKey(todayKey, 14);
   return {
-    version: 1,
+    version: 2,
     updatedAt: Date.now(),
     settings: {
       mode: 'night',
       paletteId: 'deep-navy',
+      fontSize: 'normal', // 'normal' (16px) | 'large' (18px) | 'xlarge' (20px)
       style: 'minimal', // 'minimal' | 'game'
-      unlockRule: false, // false: 自由支配, true: 完成學習解鎖玩樂
-      unlockRatio: 2, // 每完成 N 枚學習解鎖 1 枚玩樂
+      unlockRule: false,
+      unlockRatio: 2,
       showExamTab: true,
       activePreset: 'school',
       wakeHour: 7,
       sleepHour: 23,
-      weekdayCoins: [12, 5, 6, 5, 6, 7, 10], // 日一二三四五六
+      weekdayCoins: [12, 5, 6, 5, 6, 7, 10],
       vacationCoins: 14,
-      fixedChillDays: [6] // 預設週六為放飛日盾牌
+      fixedChillDays: [6]
     },
     days: {},
     exams: [
@@ -229,6 +274,8 @@ export function createDefaultState() {
         prepWeeks: 3,
         hideDays: false,
         collapsed: false,
+        archived: false,
+        reflection: '',
         createdAt: todayKey,
         subjects: [
           { subjectId: 'math', target: 6, unitCount: 0, units: [] },
@@ -273,6 +320,66 @@ export function getOrInitDay(state, dateKey) {
 }
 
 /**
+ * 唯讀摘要（不建立空物件），供「本週 7 天快選條」與「月曆總覽」呈現每天已排／已完成金幣
+ */
+export function getDaySummary(state, dateKey) {
+  const day = state.days?.[dateKey];
+  const wd = parseDateKey(dateKey).getDay();
+  const isChill = day ? Boolean(day.chillDay) : (state.settings.fixedChillDays || []).includes(wd);
+  let plannedStudy = 0;
+  let doneStudy = 0;
+  let plannedPlay = 0;
+  let donePlay = 0;
+  let plannedAll = 0;
+  let doneAll = 0;
+
+  if (day && Array.isArray(day.tasks)) {
+    day.tasks.forEach((t) => {
+      const c = Number(t.coins) || 0;
+      plannedAll = +(plannedAll + c).toFixed(1);
+      if (t.done) doneAll = +(doneAll + c).toFixed(1);
+      if (t.type === 'study') {
+        plannedStudy = +(plannedStudy + c).toFixed(1);
+        if (t.done) doneStudy = +(doneStudy + c).toFixed(1);
+      } else if (t.type === 'play') {
+        plannedPlay = +(plannedPlay + c).toFixed(1);
+        if (t.done) donePlay = +(donePlay + c).toFixed(1);
+      }
+    });
+  }
+
+  const examsOnDay = (state.exams || []).filter((ex) => ex.date === dateKey && !ex.archived);
+  return {
+    isChill,
+    plannedStudy,
+    doneStudy,
+    plannedPlay,
+    donePlay,
+    plannedAll,
+    doneAll,
+    taskCount: day?.tasks?.length || 0,
+    examsOnDay
+  };
+}
+
+/**
+ * 取得今日首頁應顯示的「備戰中且未隱藏」考試列表
+ */
+export function getActiveTodayExams(state, todayKey = formatDateKey()) {
+  if (state.settings.showExamTab === false) return [];
+  return (state.exams || []).filter((ex) => {
+    if (ex.archived || ex.collapsed) return false;
+    const left = daysBetween(todayKey, ex.date);
+    return left >= 0 && left <= (ex.prepWeeks || 2) * 7;
+  });
+}
+
+export function isExamArchived(exam, todayKey = formatDateKey()) {
+  if (exam.archived) return true;
+  return daysBetween(todayKey, exam.date) < 0;
+}
+
+/**
  * 假日／週末「文理交替＋穿插玩樂」防疲乏套餐洗牌產生器
  */
 export function generateInterleavedCombo(totalFreeCoins = 8, includeCram = true) {
@@ -289,7 +396,6 @@ export function generateInterleavedCombo(totalFreeCoins = 8, includeCram = true)
   const tasks = [];
   let used = 0;
 
-  // 若包含補習班作業，先放一張在開頭清掉壓力
   if (includeCram && Math.random() > 0.35) {
     const { sub, card } = pickCard('cram_hw');
     tasks.push({
@@ -325,7 +431,6 @@ export function generateInterleavedCombo(totalFreeCoins = 8, includeCram = true)
     studySteps++;
     turnAnalytical = !turnAnalytical;
 
-    // 每 2 段學習穿插 1 段玩樂或休息，避免大腦疲乏
     if (studySteps % 2 === 0 && used + 1 <= totalFreeCoins) {
       const isPlay = studySteps === 2 || Math.random() > 0.4;
       tasks.push({
@@ -342,7 +447,6 @@ export function generateInterleavedCombo(totalFreeCoins = 8, includeCram = true)
     }
   }
 
-  // 結尾留一枚收尾玩樂金幣
   if (used + 1 <= totalFreeCoins) {
     tasks.push({
       id: `t-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
@@ -365,23 +469,18 @@ export function generateInterleavedCombo(totalFreeCoins = 8, includeCram = true)
 export function computeStreak(state, todayKey = formatDateKey()) {
   let streak = 0;
   let shielded = 0;
-  for (let i = 0; i < 60; i++) {
+  for (let i = 0; i < 90; i++) {
     const key = shiftDateKey(todayKey, -i);
     const day = state.days[key];
     const wd = parseDateKey(key).getDay();
     const isChill = day ? day.chillDay : (state.settings.fixedChillDays || []).includes(wd);
-
-    const hasCompletedStudy = day
-      ? day.tasks.some((t) => t.type === 'study' && t.done)
-      : false;
+    const hasCompletedStudy = day ? day.tasks.some((t) => t.type === 'study' && t.done) : false;
 
     if (hasCompletedStudy) {
       streak++;
     } else if (isChill) {
-      // 放飛日保護盾：不中斷連勝，但如果連續都是未開始的空白日就不算
       shielded++;
     } else {
-      // 今天還沒完成不立刻歸零，往昨天繼續算
       if (i === 0) continue;
       break;
     }
@@ -390,24 +489,64 @@ export function computeStreak(state, todayKey = formatDateKey()) {
 }
 
 /**
- * 計算近 7 天戰報資料（友善自我覺察）
+ * 週／月／年三視角戰報統計引擎
  */
-export function computeWeeklyReport(state, endDateKey = formatDateKey()) {
+export function computePeriodReport(state, period = 'week', anchorDateKey = formatDateKey()) {
+  const anchorDt = parseDateKey(anchorDateKey);
+  const year = anchorDt.getFullYear();
+  const monthIdx = anchorDt.getMonth();
+
+  let rangeKeys = [];
+  let titleLabel = '';
+  let chartBuckets = []; // { label, study, play, chill, key }
+  let monthCells = [];
+
+  if (period === 'week') {
+    const monday = getMondayOfWeek(anchorDateKey);
+    rangeKeys = getWeekDates(monday);
+    const sun = rangeKeys[6];
+    const mDt = parseDateKey(monday);
+    const sDt = parseDateKey(sun);
+    titleLabel = `${mDt.getMonth() + 1}/${mDt.getDate()}（一）– ${sDt.getMonth() + 1}/${sDt.getDate()}（日）`;
+  } else if (period === 'month') {
+    titleLabel = `${year} 年 ${monthIdx + 1} 月`;
+    monthCells = getMonthCalendarCells(year, monthIdx);
+    rangeKeys = monthCells.filter(Boolean);
+  } else {
+    titleLabel = `${year} 年全年回顧`;
+    for (let m = 0; m < 12; m++) {
+      const daysInM = new Date(year, m + 1, 0).getDate();
+      for (let d = 1; d <= daysInM; d++) {
+        rangeKeys.push(formatDateKey(new Date(year, m, d)));
+      }
+    }
+  }
+
   const totals = { study: 0, play: 0, rest: 0, hole: 0 };
   const studyBreakdown = { cram: 0, school_hw: 0, self_study: 0 };
   const cramSubBreakdown = {};
   const selfSubjectBreakdown = {};
   let warmupDone = 0;
   let chillDaysCount = 0;
-  const dailyTrend = [];
+  let activeStudyDays = 0;
 
-  for (let i = 6; i >= 0; i--) {
-    const key = shiftDateKey(endDateKey, -i);
-    const day = state.days[key];
+  const yearMonthBuckets = Array.from({ length: 12 }, (_, m) => ({
+    label: `${m + 1}月`,
+    study: 0,
+    play: 0,
+    chill: false
+  }));
+
+  const dayMapForHeat = {};
+
+  rangeKeys.forEach((key) => {
+    const day = state.days?.[key];
     const dt = parseDateKey(key);
     let dayStudy = 0;
     let dayPlay = 0;
 
+    const wd = dt.getDay();
+    const isChill = day ? Boolean(day.chillDay) : (state.settings.fixedChillDays || []).includes(wd);
     if (day?.chillDay) chillDaysCount++;
 
     if (day && Array.isArray(day.tasks)) {
@@ -434,41 +573,56 @@ export function computeWeeklyReport(state, endDateKey = formatDateKey()) {
       });
     }
 
-    dailyTrend.push({
-      key,
-      label: WEEKDAY_NAMES[dt.getDay()],
-      study: dayStudy,
-      play: dayPlay,
-      chill: Boolean(day?.chillDay)
-    });
+    if (dayStudy > 0) activeStudyDays++;
+
+    if (period === 'week') {
+      chartBuckets.push({
+        key,
+        label: WEEKDAY_NAMES[wd],
+        study: dayStudy,
+        play: dayPlay,
+        chill: isChill
+      });
+    } else if (period === 'month') {
+      dayMapForHeat[key] = { study: dayStudy, play: dayPlay, chill: isChill };
+    } else {
+      const m = dt.getMonth();
+      yearMonthBuckets[m].study = +(yearMonthBuckets[m].study + dayStudy).toFixed(1);
+      yearMonthBuckets[m].play = +(yearMonthBuckets[m].play + dayPlay).toFixed(1);
+    }
+  });
+
+  if (period === 'year') {
+    chartBuckets = yearMonthBuckets;
   }
 
   const grandTotal = +(totals.study + totals.play + totals.rest + totals.hole).toFixed(1);
+  const periodWord = period === 'week' ? '這週' : period === 'month' ? '這個月' : '這一年';
 
-  // 生成溫和、非說教的自我覺察小語
-  let insight = '剛開始記錄！先試著每天投入 1 枚學習金幣（或 15 分鐘暖身），再安心排 1 枚玩樂金幣，體驗看看掌控時間的感覺。';
+  let insight = `${periodWord}還沒有完成紀錄！試著在今日分頁投入 1 張 0.5 枚（15 分鐘）暖身任務，再配 1 枚玩樂金幣，體驗掌控時間的節奏。`;
   if (grandTotal > 0) {
     const parts = [];
     if (totals.study > 0 && totals.play > 0) {
-      parts.push(`這週你拿下了 ${totals.study} 枚學習金幣，同時也痛快享受了 ${totals.play} 枚玩樂金幣，勞逸平衡做得不錯！`);
+      parts.push(`${periodWord}你拿下了 ${totals.study} 枚學習金幣（共 ${activeStudyDays} 天有推進），同時痛快享受了 ${totals.play} 枚玩樂金幣，勞逸平衡做得很好！`);
     } else if (totals.study > 0) {
-      parts.push(`這週累積了 ${totals.study} 枚學習金幣！記得也可以幫自己排幾枚 🔵 盡情玩樂金幣，適當放鬆效率會更高喔。`);
+      parts.push(`${periodWord}累積了 ${totals.study} 枚學習金幣！別忘了也可以幫自己排幾枚 🔵 玩樂金幣，適度放鬆效率更高喔。`);
     } else {
-      parts.push(`這週大多在休息與玩樂充電，想開工的時候點一顆 0.5 枚（15 分鐘）暖身任務最無痛！`);
+      parts.push(`${periodWord}主要在休息與玩樂充電，想開工時點 0.5 枚暖身卡最無痛！`);
     }
-
     if (warmupDone >= 2) {
-      parts.push(`靠「15 分鐘暖身」成功啟動了 ${warmupDone} 次，克服拖延超厲害！`);
+      parts.push(`靠「15 分鐘暖身」成功啟動了 ${warmupDone} 次，打破拖延超讚！`);
     }
     if (studyBreakdown.cram > studyBreakdown.self_study && studyBreakdown.cram >= 2) {
-      parts.push(`補習班作業佔了比較多金幣，如果快段考了，記得幫學校科目留一點點空位喔。`);
+      parts.push(`補習班作業佔了較多金幣，快段考時記得幫學校科目留一點空位喔。`);
     } else if (totals.hole >= 2) {
-      parts.push(`誠實記錄了 ${totals.hole} 枚黑洞時間非常棒——看見它就是贏過它的一半！`);
+      parts.push(`誠實記下了 ${totals.hole} 枚黑洞時間非常棒——看見它就是贏過它的一半！`);
     }
     insight = parts.join(' ');
   }
 
   return {
+    period,
+    titleLabel,
     totals,
     grandTotal,
     studyBreakdown,
@@ -476,7 +630,10 @@ export function computeWeeklyReport(state, endDateKey = formatDateKey()) {
     selfSubjectBreakdown,
     warmupDone,
     chillDaysCount,
-    dailyTrend,
+    activeStudyDays,
+    chartBuckets,
+    monthCells,
+    dayMapForHeat,
     insight
   };
 }
@@ -504,9 +661,6 @@ export function computeExamSubjectCoins(state, exam) {
   return counts;
 }
 
-/**
- * 計算遊戲模式累積可用學習金幣（扣除已兌換獎勵）
- */
 export function computeRewardBalance(state) {
   let totalEarned = 0;
   Object.values(state.days || {}).forEach((day) => {
