@@ -1,10 +1,13 @@
-const CACHE_NAME = 'cointime-v1';
+const CACHE_NAME = 'cointime-v5';
 const ASSETS = [
   './',
   './index.html',
   './manifest.json',
   './css/styles.css',
   './js/config.js',
+  './js/holidays.js',
+  './js/gamify.js',
+  './js/vault.js',
   './js/data.js',
   './js/storage.js',
   './js/timer.js',
