@@ -209,13 +209,19 @@ class MoodVaultController {
   }
 
   /**
-   * 透過救援碼無損解鎖舊日記，並順便重設新 PIN 碼與提示語！
+   * 兩步驟救援 第 1 步：僅驗證救援碼是否正確，回傳解密後的主金鑰位元組供第 2 步重設 6 碼 PIN
    */
-  async recoverAndResetPin(vaultData, recoveryCode, newPin, newHint) {
+  async verifyRecoveryCode(vaultData, recoveryCode) {
     const normalized = String(recoveryCode || '').trim().toUpperCase();
     const rawMaster = await unwrapMasterKey(vaultData.wrappedKeyByRecovery, normalized);
-    const newWrappedByPin = await wrapMasterKey(rawMaster, newPin);
+    return rawMaster;
+  }
 
+  /**
+   * 兩步驟救援 第 2 步：以驗證過的主金鑰重新綁定新 6 碼 PIN 碼與提示語，並無損解鎖全部舊日記
+   */
+  async finishRecoveryWithNewPin(vaultData, rawMaster, newPin, newHint) {
+    const newWrappedByPin = await wrapMasterKey(rawMaster, newPin);
     vaultData.wrappedKeyByPin = newWrappedByPin;
     if (newHint !== undefined) {
       vaultData.hint = String(newHint || '').trim().slice(0, 80);
@@ -226,6 +232,38 @@ class MoodVaultController {
     await this._decryptAllEntries(vaultData.entries || {});
     this.touchActivity();
     return true;
+  }
+
+  /**
+   * 透過救援碼無損解鎖舊日記，並順便重設新 PIN 碼與提示語（向下相容單步呼叫）
+   */
+  async recoverAndResetPin(vaultData, recoveryCode, newPin, newHint) {
+    const rawMaster = await this.verifyRecoveryCode(vaultData, recoveryCode);
+    return this.finishRecoveryWithNewPin(vaultData, rawMaster, newPin, newHint);
+  }
+
+  /**
+   * 已解鎖狀態下：隨時更換 6 碼密碼與提示語（零損耗，保留所有舊日記）
+   */
+  async changePinAndHint(vaultData, newPin, newHint) {
+    if (!this.rawMasterBytes) throw new Error('請先解鎖樹洞再更換密碼');
+    vaultData.wrappedKeyByPin = await wrapMasterKey(this.rawMasterBytes, newPin);
+    if (newHint !== undefined) {
+      vaultData.hint = String(newHint || '').trim().slice(0, 80);
+    }
+    this.touchActivity();
+    return true;
+  }
+
+  /**
+   * 已解鎖狀態下：重新產生一組全新救援碼（舊救援碼立刻失效）
+   */
+  async regenerateRecoveryCode(vaultData) {
+    if (!this.rawMasterBytes) throw new Error('請先解鎖樹洞再重新產生救援碼');
+    const newCode = generateRecoveryCode();
+    vaultData.wrappedKeyByRecovery = await wrapMasterKey(this.rawMasterBytes, newCode);
+    this.touchActivity();
+    return newCode;
   }
 
   /**

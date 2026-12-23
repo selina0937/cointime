@@ -957,6 +957,7 @@ button {
   max-width: 580px;
   max-height: 90dvh;
   overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
   background-color: var(--card);
   border: 1px solid var(--border);
   border-radius: 26px 26px 0 0;
@@ -966,6 +967,27 @@ button {
   flex-direction: column;
   gap: 14px;
   animation: slideUp 200ms ease;
+}
+
+/* 防止 iOS Safari Flexbox 在任務卡較長時壓縮上方科目列與區塊高度 */
+.sheet > * {
+  flex-shrink: 0;
+}
+
+/* 戰報月曆迷你四色比例條 */
+.mini-bar-4 {
+  width: 100%;
+  height: 7px;
+  border-radius: 999px;
+  background-color: var(--subtle);
+  overflow: hidden;
+  display: flex;
+  gap: 1px;
+}
+
+.mini-bar-4 > span {
+  height: 100%;
+  display: block;
 }
 
 @media (min-width: 640px) {
@@ -1226,6 +1248,81 @@ button {
   border-radius: 999px;
   background: linear-gradient(90deg, var(--study), var(--play));
   transition: width 360ms ease;
+}
+
+/* ---------- v3.3 6-Digit Mobile PIN Pad (Zero iOS Autofill Interference) ---------- */
+.pin-dots {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  padding: 12px 0 6px;
+}
+
+.pin-dot {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  border: 2px solid var(--border);
+  background-color: transparent;
+  transition: background-color 140ms ease, border-color 140ms ease, transform 140ms ease;
+}
+
+.pin-dot.filled {
+  background-color: var(--study);
+  border-color: var(--study);
+  transform: scale(1.12);
+}
+
+.pin-dots.shake {
+  animation: pinShake 320ms ease;
+}
+
+.pin-pad {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+  max-width: 300px;
+  width: 100%;
+  margin: 4px auto 0;
+}
+
+.pin-key {
+  height: 54px;
+  border-radius: 16px;
+  background-color: var(--bg);
+  border: 1px solid var(--border);
+  color: var(--text);
+  font-size: 1.35rem;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  user-select: none;
+  -webkit-user-select: none;
+  transition: background-color 110ms ease, transform 90ms ease, border-color 110ms ease;
+}
+
+.pin-key:active {
+  background-color: var(--subtle);
+  border-color: var(--study);
+  transform: scale(0.94);
+}
+
+.pin-key.pin-key-util {
+  font-size: 0.9rem;
+  font-weight: 600;
+  color: var(--muted);
+  background-color: var(--subtle);
+  border-color: transparent;
+}
+
+@keyframes pinShake {
+  0%, 100% { transform: translateX(0); }
+  20% { transform: translateX(-8px); }
+  40% { transform: translateX(8px); }
+  60% { transform: translateX(-5px); }
+  80% { transform: translateX(5px); }
 }
 
 @keyframes fadeIn {

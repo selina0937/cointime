@@ -57,6 +57,22 @@ export const WEEKDAY_NAMES = ['日', '一', '二', '三', '四', '五', '六'];
 export const MON_FIRST_LABELS = ['一', '二', '三', '四', '五', '六', '日'];
 export const CRAM_SUB_SUBJECTS = ['數學', '自然', '英文', '國文', '綜合'];
 
+export const SUBJECT_ICON_CHOICES = ['📐', '🧪', '⚗️', '🧫', '🔤', '📜', '🌏', '🗺️', '🏛️', '💻', '✍️', '🎵', '📚', '🎯', '🧠'];
+
+export const DEFAULT_STUDY_SUBJECTS = [
+  { id: 'math', name: '數學', icon: '📐' },
+  { id: 'science', name: '自然', icon: '🧪' },
+  { id: 'english', name: '英文', icon: '🔤' },
+  { id: 'chinese', name: '國文', icon: '📜' },
+  { id: 'social', name: '社會', icon: '🌏' }
+];
+
+export const GENERIC_SUBJECT_CARDS = [
+  { title: '📖 講義／課本破冰：看 1 節＋寫 3 題', coins: 0.5, note: '15 分鐘無痛啟動，打破空白阻力！' },
+  { title: '🩹 逆向補洞：只針對錯題與不熟處複習', coins: 0.5, note: '已會的跳過，效率最大化' },
+  { title: '🎯 專心練習／複習 30 分鐘', coins: 1, note: '完整 1 枚學習金幣推進進度' }
+];
+
 export const SUBJECT_MENU = [
   {
     id: 'cram_hw',
@@ -163,8 +179,65 @@ export const QUICK_NON_STUDY_CARDS = {
   ]
 };
 
-export function getSubjectById(id) {
-  return SUBJECT_MENU.find((s) => s.id === id) || SUBJECT_MENU[2];
+export function getSubjectById(id, state = null) {
+  // 先查固定作業類
+  if (id === 'cram_hw' || id === 'school_hw') {
+    return SUBJECT_MENU.find((s) => s.id === id);
+  }
+  const customList = Array.isArray(state?.settings?.customSubjects) && state.settings.customSubjects.length
+    ? state.settings.customSubjects
+    : null;
+  const builtin = SUBJECT_MENU.find((s) => s.id === id);
+  if (customList) {
+    const match = customList.find((c) => c.id === id);
+    if (match) {
+      return {
+        id: match.id,
+        name: match.name,
+        icon: match.icon || '📚',
+        category: 'self_study',
+        defaultCountsExam: true,
+        cards: builtin ? builtin.cards : GENERIC_SUBJECT_CARDS
+      };
+    }
+  }
+  if (builtin) return builtin;
+  return {
+    id: id || 'other',
+    name: '自訂科目',
+    icon: '📚',
+    category: 'self_study',
+    defaultCountsExam: true,
+    cards: GENERIC_SUBJECT_CARDS
+  };
+}
+
+export function getStudySubjects(state) {
+  const list =
+    Array.isArray(state?.settings?.customSubjects) && state.settings.customSubjects.length
+      ? state.settings.customSubjects
+      : DEFAULT_STUDY_SUBJECTS;
+  return list.map((item) => {
+    const builtin = SUBJECT_MENU.find((s) => s.id === item.id);
+    return {
+      id: item.id,
+      name: item.name,
+      icon: item.icon || '📚',
+      category: 'self_study',
+      defaultCountsExam: true,
+      cards: builtin ? builtin.cards : GENERIC_SUBJECT_CARDS
+    };
+  });
+}
+
+export function getHomeworkSubjects() {
+  return SUBJECT_MENU.filter((s) => s.id === 'cram_hw' || s.id === 'school_hw');
+}
+
+export function getCramSubSubjects(state) {
+  const names = getStudySubjects(state).map((s) => s.name);
+  const unique = Array.from(new Set([...names, '綜合']));
+  return unique;
 }
 
 export function getPaletteById(mode, id) {
@@ -284,6 +357,7 @@ export function createDefaultState() {
       sleepHour: 23,
       weekdayCoins: [12, 5, 6, 5, 6, 7, 10],
       vacationCoins: 14,
+      customSubjects: DEFAULT_STUDY_SUBJECTS.map((s) => ({ ...s })),
       vacationRanges: [
         { id: 'vac-winter-2027', name: '2027 寒假', start: '2027-01-21', end: '2027-02-10' },
         { id: 'vac-summer-2027', name: '2027 暑假', start: '2027-07-01', end: '2027-08-29' }
@@ -298,17 +372,18 @@ export function createDefaultState() {
         type: '段考',
         date: midtermDate,
         prepWeeks: 3,
+        scopeNote: '',
         hideDays: false,
         collapsed: false,
         archived: false,
         reflection: '',
         createdAt: todayKey,
         subjects: [
-          { subjectId: 'math', target: 6, unitCount: 0, units: [] },
-          { subjectId: 'science', target: 6, unitCount: 8, units: [0, 0, 0, 0, 0, 0, 0, 0] },
-          { subjectId: 'english', target: 4, unitCount: 0, units: [] },
-          { subjectId: 'chinese', target: 4, unitCount: 0, units: [] },
-          { subjectId: 'social', target: 4, unitCount: 0, units: [] }
+          { subjectId: 'math', target: 6, note: '' },
+          { subjectId: 'science', target: 6, note: '' },
+          { subjectId: 'english', target: 4, note: '' },
+          { subjectId: 'chinese', target: 4, note: '' },
+          { subjectId: 'social', target: 4, note: '' }
         ]
       }
     ],
@@ -483,12 +558,18 @@ export function isExamArchived(exam, todayKey = formatDateKey()) {
 /**
  * 假日／週末「文理交替＋穿插玩樂」防疲乏套餐洗牌產生器
  */
-export function generateInterleavedCombo(totalFreeCoins = 8, includeCram = true) {
-  const analytical = ['math', 'science'];
-  const verbal = ['english', 'chinese', 'social'];
+export function generateInterleavedCombo(totalFreeCoins = 8, includeCram = true, state = null) {
+  const userSubjects = getStudySubjects(state);
+  const analyticalIds = userSubjects
+    .filter((s) => ['math', 'science'].includes(s.id) || /數|理|化|生|地科|物|程式/.test(s.name))
+    .map((s) => s.id);
+  const verbalIds = userSubjects.filter((s) => !analyticalIds.includes(s.id)).map((s) => s.id);
+  const allIds = userSubjects.map((s) => s.id);
+  const groupA = analyticalIds.length ? analyticalIds : allIds;
+  const groupB = verbalIds.length ? verbalIds : allIds;
   const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
   const pickCard = (subId) => {
-    const sub = getSubjectById(subId);
+    const sub = getSubjectById(subId, state);
     const card = sub.cards[Math.floor(Math.random() * sub.cards.length)];
     return { sub, card };
   };
@@ -499,11 +580,12 @@ export function generateInterleavedCombo(totalFreeCoins = 8, includeCram = true)
 
   if (includeCram && Math.random() > 0.35) {
     const { sub, card } = pickCard('cram_hw');
+    const cramChoices = getCramSubSubjects(state).filter((n) => n !== '綜合');
     tasks.push({
       id: `t-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       type: 'study',
       subjectId: sub.id,
-      cramSub: pick(['數學', '自然']),
+      cramSub: cramChoices.length ? pick(cramChoices) : '綜合',
       title: card.title,
       coins: card.coins,
       done: false,
@@ -516,8 +598,8 @@ export function generateInterleavedCombo(totalFreeCoins = 8, includeCram = true)
   let studySteps = tasks.length;
 
   while (studySteps < targetStudyCount && used < totalFreeCoins - 1.5) {
-    const subId = turnAnalytical ? pick(analytical) : pick(verbal);
-    const { sub, card } = pickCard(subId);
+    const subId = turnAnalytical ? pick(groupA) : pick(groupB);
+    const { sub, card } = pickCard(subId, state);
     tasks.push({
       id: `t-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       type: 'study',
@@ -635,16 +717,20 @@ export function computePeriodReport(state, period = 'week', anchorDateKey = form
     label: `${m + 1}月`,
     study: 0,
     play: 0,
+    rest: 0,
+    hole: 0,
     chill: false
   }));
 
-  const dayMapForHeat = {};
+  const dayMapForMonth = {};
 
   rangeKeys.forEach((key) => {
     const day = state.days?.[key];
     const dt = parseDateKey(key);
     let dayStudy = 0;
     let dayPlay = 0;
+    let dayRest = 0;
+    let dayHole = 0;
 
     const wd = dt.getDay();
     const isChill = day ? Boolean(day.chillDay) : (state.settings.fixedChillDays || []).includes(wd);
@@ -666,11 +752,17 @@ export function computePeriodReport(state, period = 'week', anchorDateKey = form
             studyBreakdown.school_hw = +(studyBreakdown.school_hw + c).toFixed(1);
           } else {
             studyBreakdown.self_study = +(studyBreakdown.self_study + c).toFixed(1);
-            const sub = getSubjectById(t.subjectId);
-            selfSubjectBreakdown[sub.name] = +((selfSubjectBreakdown[sub.name] || 0) + c).toFixed(1);
+            const sub = getSubjectById(t.subjectId, state);
+            const displaySubName = t.subjectNameSnapshot && sub.id === 'other' ? t.subjectNameSnapshot : sub.name;
+            selfSubjectBreakdown[displaySubName] = +((selfSubjectBreakdown[displaySubName] || 0) + c).toFixed(1);
           }
+        } else if (t.type === 'play') {
+          dayPlay = +(dayPlay + c).toFixed(1);
+        } else if (t.type === 'rest') {
+          dayRest = +(dayRest + c).toFixed(1);
+        } else if (t.type === 'hole') {
+          dayHole = +(dayHole + c).toFixed(1);
         }
-        if (t.type === 'play') dayPlay = +(dayPlay + c).toFixed(1);
       });
     }
 
@@ -682,14 +774,18 @@ export function computePeriodReport(state, period = 'week', anchorDateKey = form
         label: WEEKDAY_NAMES[wd],
         study: dayStudy,
         play: dayPlay,
+        rest: dayRest,
+        hole: dayHole,
         chill: isChill
       });
     } else if (period === 'month') {
-      dayMapForHeat[key] = { study: dayStudy, play: dayPlay, chill: isChill };
+      dayMapForMonth[key] = { study: dayStudy, play: dayPlay, rest: dayRest, hole: dayHole, chill: isChill };
     } else {
       const m = dt.getMonth();
       yearMonthBuckets[m].study = +(yearMonthBuckets[m].study + dayStudy).toFixed(1);
       yearMonthBuckets[m].play = +(yearMonthBuckets[m].play + dayPlay).toFixed(1);
+      yearMonthBuckets[m].rest = +(yearMonthBuckets[m].rest + dayRest).toFixed(1);
+      yearMonthBuckets[m].hole = +(yearMonthBuckets[m].hole + dayHole).toFixed(1);
     }
   });
 
@@ -734,7 +830,7 @@ export function computePeriodReport(state, period = 'week', anchorDateKey = form
     activeStudyDays,
     chartBuckets,
     monthCells,
-    dayMapForHeat,
+    dayMapForMonth,
     insight
   };
 }

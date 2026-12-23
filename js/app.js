@@ -4,10 +4,13 @@ import {
   SCHEDULE_PRESETS,
   WEEKDAY_NAMES,
   MON_FIRST_LABELS,
-  CRAM_SUB_SUBJECTS,
-  SUBJECT_MENU,
+  SUBJECT_ICON_CHOICES,
+  DEFAULT_STUDY_SUBJECTS,
   QUICK_NON_STUDY_CARDS,
   getSubjectById,
+  getStudySubjects,
+  getHomeworkSubjects,
+  getCramSubSubjects,
   getPaletteById,
   formatDateKey,
   parseDateKey,
@@ -89,6 +92,74 @@ let vaultYear = new Date().getFullYear();
 let vaultRandomPickKey = null;
 let vaultPendingMoodAfterUnlock = null;
 let vaultBioSupported = false;
+
+// 6-Digit Mobile PIN Pad State (avoids <input type="password"> so iOS never triggers Autofill/Strong Password!)
+const PIN_LEN = 6;
+let pinPad = {
+  active: false,
+  mode: 'unlock', // 'setup' | 'unlock' | 'recover' | 'change'
+  step: 'enter', // 'enter' | 'confirm' | 'hint'
+  buffer: '',
+  firstPin: '',
+  showHint: false,
+  busy: false,
+  pendingRecoveryMaster: null
+};
+
+function clearPinPadState() {
+  pinPad.active = false;
+  pinPad.buffer = '';
+  pinPad.firstPin = '';
+  pinPad.busy = false;
+  if (pinPad.pendingRecoveryMaster) {
+    pinPad.pendingRecoveryMaster.fill(0);
+    pinPad.pendingRecoveryMaster = null;
+  }
+}
+
+function renderPinPadMarkup() {
+  const dots = Array.from({ length: PIN_LEN }, (_, i) =>
+    `<span class="pin-dot ${i < pinPad.buffer.length ? 'filled' : ''}"></span>`
+  ).join('');
+  const keys = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '清除', '0', '⌫'];
+  return `
+    <div id="pin-dots-box" class="pin-dots" aria-label="已輸入 ${pinPad.buffer.length} / ${PIN_LEN} 碼">${dots}</div>
+    <div class="pin-pad">
+      ${keys
+        .map((k) => {
+          const isUtil = k === '清除' || k === '⌫';
+          const act = k === '清除' ? 'pin-clear' : k === '⌫' ? 'pin-back' : 'pin-digit';
+          return `<button type="button" data-action="${act}" data-digit="${k}" class="pin-key ${isUtil ? 'pin-key-util' : ''}">${k}</button>`;
+        })
+        .join('')}
+    </div>
+  `;
+}
+
+function shakePinDots() {
+  const box = document.getElementById('pin-dots-box');
+  if (!box) return;
+  box.classList.remove('shake');
+  void box.offsetWidth;
+  box.classList.add('shake');
+}
+
+// 電腦實體鍵盤直接支援輸入 0-9 / Backspace（僅在數字鍵盤開啟且未聚焦輸入框時生效）
+document.addEventListener('keydown', (e) => {
+  if (!pinPad.active || pinPad.busy) return;
+  const tag = (document.activeElement?.tagName || '').toLowerCase();
+  if (tag === 'input' || tag === 'textarea' || tag === 'select') return;
+  if (e.key >= '0' && e.key <= '9') {
+    e.preventDefault();
+    handlePinDigitInput(e.key);
+  } else if (e.key === 'Backspace') {
+    e.preventDefault();
+    if (pinPad.buffer.length > 0) {
+      pinPad.buffer = pinPad.buffer.slice(0, -1);
+      rerenderActivePinScreen();
+    }
+  }
+});
 
 moodVault.setOnLock(() => {
   const modalRoot = document.getElementById('modal-root');
@@ -172,11 +243,12 @@ function getTaskLabel(task) {
   if (task.type === 'play') return '🔵 盡情玩樂';
   if (task.type === 'rest') return '🟢 充電休息';
   if (task.type === 'hole') return '⚫ 黑洞時間';
-  const sub = getSubjectById(task.subjectId);
+  const sub = getSubjectById(task.subjectId, appState);
+  const subName = sub.id === 'other' && task.subjectNameSnapshot ? task.subjectNameSnapshot : sub.name;
   if (task.subjectId === 'cram_hw' && task.cramSub) {
-    return `${sub.icon} ${sub.name}・${task.cramSub}`;
+    return `${sub.icon} ${subName}・${task.cramSub}`;
   }
-  return `${sub.icon} ${sub.name}`;
+  return `${sub.icon} ${subName}`;
 }
 
 function isVaultConfigured(vault) {
@@ -814,31 +886,42 @@ function renderReport(main) {
     studyBreakdown.cram + studyBreakdown.school_hw + studyBreakdown.self_study
   );
 
-  // Period-specific visualization card
+  // Period-specific visualization card (Unified 4-color 🟡🔵🟢⚫ balance across Week / Month / Year!)
   let visualCardHtml = '';
   if (reportPeriod === 'week') {
-    const maxDayCoins = Math.max(4, ...report.chartBuckets.map((d) => d.study + d.play));
+    const maxDayCoins = Math.max(
+      4,
+      ...report.chartBuckets.map((d) => d.study + d.play + d.rest + d.hole)
+    );
     visualCardHtml = `
       <section class="card stack">
-        <div class="row">
-          <span class="text-base font-bold">本週節奏走勢（一～日）</span>
-          <span class="text-xs muted">🟡學習 🔵玩樂 🌴放飛</span>
+        <div class="setting-row" style="gap:4px">
+          <span class="text-base font-bold">本週四色節奏（一～日）</span>
+          <span class="text-xs muted">🟡學習 🔵玩樂 🟢休息 ⚫黑洞 🌴放飛</span>
         </div>
-        <div style="display:grid; grid-template-columns:repeat(7, 1fr); gap:8px; align-items:end; height:122px; padding-top:12px">
+        <div style="display:grid; grid-template-columns:repeat(7, 1fr); gap:8px; align-items:end; height:128px; padding-top:12px">
           ${report.chartBuckets
             .map((d) => {
-              const sH = Math.round((d.study / maxDayCoins) * 76);
-              const pH = Math.round((d.play / maxDayCoins) * 76);
+              const total = +(d.study + d.play + d.rest + d.hole).toFixed(1);
+              const hFor = (val) => (val > 0 ? Math.max(5, Math.round((val / maxDayCoins) * 78)) : 0);
+              const sH = hFor(d.study);
+              const pH = hFor(d.play);
+              const rH = hFor(d.rest);
+              const bH = hFor(d.hole);
               return `
-                <button data-action="jump-date-from-report" data-key="${d.key}" class="stack" style="align-items:center; gap:6px" title="點此查看這一天">
-                  <div style="height:80px; display:flex; flex-direction:column; justify-content:flex-end; align-items:center; gap:2px; width:100%">
+                <button data-action="jump-date-from-report" data-key="${d.key}" class="stack" style="align-items:center; gap:6px"
+                  title="${d.key}：學習 ${d.study} / 玩樂 ${d.play} / 休息 ${d.rest} / 黑洞 ${d.hole}">
+                  <div style="height:86px; display:flex; flex-direction:column; justify-content:flex-end; align-items:center; gap:2px; width:100%">
                     ${
-                      d.chill && d.study === 0
+                      d.chill && total === 0
                         ? '<span style="font-size:1.1rem">🌴</span>'
+                        : total === 0
+                        ? '<div style="width:18px; height:5px; background:var(--subtle); border-radius:6px"></div>'
                         : `
-                          ${pH > 0 ? `<div style="width:18px; height:${Math.max(5, pH)}px; background:var(--play); border-radius:6px"></div>` : ''}
-                          ${sH > 0 ? `<div style="width:18px; height:${Math.max(5, sH)}px; background:var(--study); border-radius:6px"></div>` : ''}
-                          ${sH === 0 && pH === 0 ? `<div style="width:18px; height:5px; background:var(--subtle); border-radius:6px"></div>` : ''}
+                          ${bH > 0 ? `<div style="width:18px; height:${bH}px; background:var(--hole); border-radius:4px"></div>` : ''}
+                          ${rH > 0 ? `<div style="width:18px; height:${rH}px; background:var(--rest); border-radius:4px"></div>` : ''}
+                          ${pH > 0 ? `<div style="width:18px; height:${pH}px; background:var(--play); border-radius:4px"></div>` : ''}
+                          ${sH > 0 ? `<div style="width:18px; height:${sH}px; background:var(--study); border-radius:4px"></div>` : ''}
                         `
                     }
                   </div>
@@ -853,9 +936,9 @@ function renderReport(main) {
   } else if (reportPeriod === 'month') {
     visualCardHtml = `
       <section class="card stack">
-        <div class="row">
-          <span class="text-base font-bold">整月熱力月曆（點擊可跳轉該日）</span>
-          <span class="text-xs muted">色越深＝學習越多</span>
+        <div class="setting-row" style="gap:4px">
+          <span class="text-base font-bold">整月四色平衡月曆（點擊可跳轉該日）</span>
+          <span class="text-xs muted">🟡學習 🔵玩樂 🟢休息 ⚫黑洞</span>
         </div>
         <div class="cal-grid">
           ${MON_FIRST_LABELS.map((l) => `<div class="cal-head">${l}</div>`).join('')}
@@ -863,12 +946,27 @@ function renderReport(main) {
             .map((key) => {
               if (!key) return '<div class="cal-day empty"></div>';
               const dNum = parseDateKey(key).getDate();
-              const info = report.dayMapForHeat[key] || { study: 0, play: 0, chill: false };
-              const level = info.study >= 4 ? 3 : info.study >= 2 ? 2 : info.study > 0 ? 1 : 0;
+              const info = report.dayMapForMonth[key] || { study: 0, play: 0, rest: 0, hole: 0, chill: false };
+              const dayTot = +(info.study + info.play + info.rest + info.hole).toFixed(1);
+              const wPct = (v) => (dayTot > 0 ? Math.max(8, Math.round((v / dayTot) * 100)) : 0);
+
+              const barHtml =
+                dayTot > 0
+                  ? `<div class="mini-bar-4" title="學習 ${info.study} / 玩樂 ${info.play} / 休息 ${info.rest} / 黑洞 ${info.hole}">
+                       ${info.study > 0 ? `<span style="width:${wPct(info.study)}%; background:var(--study)"></span>` : ''}
+                       ${info.play > 0 ? `<span style="width:${wPct(info.play)}%; background:var(--play)"></span>` : ''}
+                       ${info.rest > 0 ? `<span style="width:${wPct(info.rest)}%; background:var(--rest)"></span>` : ''}
+                       ${info.hole > 0 ? `<span style="width:${wPct(info.hole)}%; background:var(--hole)"></span>` : ''}
+                     </div>
+                     <span class="cal-day-meta muted">${dayTot}枚</span>`
+                  : info.chill
+                  ? `<span class="cal-day-meta">🌴</span>`
+                  : `<span class="cal-day-meta">&nbsp;</span>`;
+
               return `
-                <button data-action="jump-date-from-report" data-key="${key}" class="cal-day heat-${level}" style="min-height:46px">
+                <button data-action="jump-date-from-report" data-key="${key}" class="cal-day" style="min-height:54px; padding:5px 4px">
                   <span class="cal-day-num">${dNum}</span>
-                  <span class="cal-day-meta">${info.study > 0 ? `${info.study}枚` : info.chill ? '🌴' : ''}</span>
+                  ${barHtml}
                 </button>
               `;
             })
@@ -877,24 +975,38 @@ function renderReport(main) {
       </section>
     `;
   } else {
-    const maxMonthCoins = Math.max(8, ...report.chartBuckets.map((m) => m.study + m.play));
+    const maxMonthCoins = Math.max(
+      8,
+      ...report.chartBuckets.map((m) => m.study + m.play + m.rest + m.hole)
+    );
     visualCardHtml = `
       <section class="card stack">
-        <div class="row">
-          <span class="text-base font-bold">全年 12 個月累積走勢</span>
-          <span class="text-xs muted">🟡學習 🔵玩樂</span>
+        <div class="setting-row" style="gap:4px">
+          <span class="text-base font-bold">全年 12 個月四色累積走勢</span>
+          <span class="text-xs muted">🟡學習 🔵玩樂 🟢休息 ⚫黑洞</span>
         </div>
-        <div style="display:grid; grid-template-columns:repeat(12, 1fr); gap:4px; align-items:end; height:128px; padding-top:12px">
+        <div style="display:grid; grid-template-columns:repeat(12, 1fr); gap:4px; align-items:end; height:132px; padding-top:12px">
           ${report.chartBuckets
             .map((m, idx) => {
-              const sH = Math.round((m.study / maxMonthCoins) * 82);
-              const pH = Math.round((m.play / maxMonthCoins) * 82);
+              const tot = +(m.study + m.play + m.rest + m.hole).toFixed(1);
+              const hFor = (val) => (val > 0 ? Math.max(4, Math.round((val / maxMonthCoins) * 82)) : 0);
+              const sH = hFor(m.study);
+              const pH = hFor(m.play);
+              const rH = hFor(m.rest);
+              const bH = hFor(m.hole);
               return `
-                <div class="stack" style="align-items:center; gap:5px" title="${idx + 1}月：學習 ${m.study} 枚 / 玩樂 ${m.play} 枚">
-                  <div style="height:86px; display:flex; flex-direction:column; justify-content:flex-end; align-items:center; gap:2px; width:100%">
-                    ${pH > 0 ? `<div style="width:100%; max-width:16px; height:${Math.max(4, pH)}px; background:var(--play); border-radius:4px"></div>` : ''}
-                    ${sH > 0 ? `<div style="width:100%; max-width:16px; height:${Math.max(4, sH)}px; background:var(--study); border-radius:4px"></div>` : ''}
-                    ${sH === 0 && pH === 0 ? `<div style="width:100%; max-width:16px; height:4px; background:var(--subtle); border-radius:4px"></div>` : ''}
+                <div class="stack" style="align-items:center; gap:5px" title="${idx + 1}月：學習 ${m.study} / 玩樂 ${m.play} / 休息 ${m.rest} / 黑洞 ${m.hole}">
+                  <div style="height:90px; display:flex; flex-direction:column; justify-content:flex-end; align-items:center; gap:2px; width:100%">
+                    ${
+                      tot === 0
+                        ? '<div style="width:100%; max-width:16px; height:4px; background:var(--subtle); border-radius:4px"></div>'
+                        : `
+                          ${bH > 0 ? `<div style="width:100%; max-width:16px; height:${bH}px; background:var(--hole); border-radius:3px"></div>` : ''}
+                          ${rH > 0 ? `<div style="width:100%; max-width:16px; height:${rH}px; background:var(--rest); border-radius:3px"></div>` : ''}
+                          ${pH > 0 ? `<div style="width:100%; max-width:16px; height:${pH}px; background:var(--play); border-radius:3px"></div>` : ''}
+                          ${sH > 0 ? `<div style="width:100%; max-width:16px; height:${sH}px; background:var(--study); border-radius:3px"></div>` : ''}
+                        `
+                    }
                   </div>
                   <span class="muted" style="font-size:0.7rem">${idx + 1}</span>
                 </div>
@@ -1120,24 +1232,28 @@ function renderExam(main) {
                 !archived && ex.collapsed
                   ? `<div class="text-sm muted">🕶️ 已收起眼不見為淨，並同步從「今日」首頁隱藏；想看時隨時點「展開」。</div>`
                   : `
+                    ${
+                      ex.scopeNote
+                        ? `<div class="text-xs muted" style="padding:7px 10px; border-radius:10px; background:var(--bg); border:1px solid var(--border)">📌 範圍備忘：${esc(ex.scopeNote)}</div>`
+                        : ''
+                    }
                     <div class="stack" style="gap:10px; padding-top:4px">
                       ${(ex.subjects || [])
                         .map((s, sIdx) => {
-                          const meta = getSubjectById(s.subjectId);
+                          const meta = getSubjectById(s.subjectId, appState);
                           const done = coinCounts[s.subjectId] || 0;
                           const target = Math.max(1, Number(s.target) || 4);
                           const pct = Math.min(100, Math.round((done / target) * 100));
-                          const units = Array.isArray(s.units) ? s.units : [];
                           return `
                             <div class="stack" style="gap:5px">
                               <div class="row text-sm">
-                                <span class="font-semibold">${meta.icon} ${meta.name}</span>
+                                <span class="font-semibold">${meta.icon} ${esc(meta.name)}</span>
                                 <div class="row" style="gap:8px">
                                   <span class="font-bold" style="color:${done === 0 ? 'var(--muted)' : 'var(--study)'}">${done} / ${target} 枚</span>
                                   ${
                                     !archived
                                       ? `<button data-action="open-unit-config" data-exam="${esc(ex.id)}" data-sidx="${sIdx}" class="text-xs muted" style="text-decoration:underline">
-                                           ${units.length > 0 ? `單元格(${units.length})` : '＋單元格'}
+                                           調整
                                          </button>`
                                       : ''
                                   }
@@ -1146,24 +1262,7 @@ function renderExam(main) {
                               <div class="bar-track">
                                 <div class="bar-fill" style="width:${pct}%; background:var(--study)"></div>
                               </div>
-                              ${
-                                units.length > 0
-                                  ? `
-                                    <div class="unit-grid" style="margin-top:4px">
-                                      ${units
-                                        .map(
-                                          (uState, uIdx) => `
-                                          <button data-action="cycle-unit" data-exam="${esc(ex.id)}" data-sidx="${sIdx}" data-uidx="${uIdx}"
-                                            class="unit-tile state-${uState}" title="點擊切換：未讀 → 懂了 → 考前再看">
-                                            ${uIdx + 1}
-                                          </button>
-                                        `
-                                        )
-                                        .join('')}
-                                    </div>
-                                  `
-                                  : ''
-                              }
+                              ${s.note ? `<div class="text-xs muted">↳ ${esc(s.note)}</div>` : ''}
                             </div>
                           `;
                         })
@@ -1191,7 +1290,7 @@ function renderExam(main) {
                     }
 
                     <div class="row-wrap" style="justify-content:space-between; padding-top:10px; border-top:1px solid var(--border)">
-                      <span class="text-xs muted">單元格：灰＝未讀 / 綠＝懂了 / 黃＝再看</span>
+                      <span class="text-xs muted">完成各科學習金幣會自動推進進度條</span>
                       <div class="row" style="gap:12px">
                         ${
                           !archived
@@ -1542,6 +1641,15 @@ function renderSettings(main) {
       </div>
     </section>
 
+    <!-- My Study Subjects (Rename / Add / Delete) -->
+    <section class="card setting-row">
+      <div class="setting-copy">
+        <div class="text-base font-bold">📚 我的學習科目（${getStudySubjects(appState).length} 科）</div>
+        <div class="text-xs muted">可自由改名（如自然 → 理化）或新增科目，補習班標籤、考試與戰報會全站同步連動</div>
+      </div>
+      <button data-action="open-subject-manager" class="btn btn-subtle text-sm" style="padding:8px 13px">編輯科目</button>
+    </section>
+
     <!-- Backup -->
     <section class="card setting-row">
       <div class="setting-copy">
@@ -1619,6 +1727,7 @@ function openAddSheet({ bonusHalf = false } = {}) {
 }
 
 function closeModal() {
+  clearPinPadState();
   const root = document.getElementById('modal-root');
   if (root) {
     if (root.dataset.modalKind === 'vault' && moodVault.isUnlocked()) {
@@ -1737,8 +1846,9 @@ function openGamifyModal() {
   root.classList.remove('hidden');
 }
 
-/* ---------- Modal: v3 Encrypted Mood Vault (Setup / Unlock / Forgot / Vault Gallery) ---------- */
+/* ---------- Modal: v3.3 Encrypted Mood Vault (6-Digit PIN Pad + 2-Step Recovery + Security Center) ---------- */
 function openVaultFlow({ tab = 'write', preselectMood = null } = {}) {
+  clearPinPadState();
   vaultActiveTab = tab;
   vaultWriteDateKey = currentDateKey;
   vaultMonthKey = currentDateKey;
@@ -1751,9 +1861,9 @@ function openVaultFlow({ tab = 'write', preselectMood = null } = {}) {
   root.classList.remove('hidden');
 
   if (!isVaultConfigured(appState.moodVault)) {
-    renderVaultSetupModal();
+    startVaultPinFlow('setup');
   } else if (!moodVault.isUnlocked()) {
-    renderVaultLockModal();
+    startVaultPinFlow('unlock');
   } else {
     if (preselectMood) vaultSelectedMood = preselectMood;
     else {
@@ -1764,66 +1874,231 @@ function openVaultFlow({ tab = 'write', preselectMood = null } = {}) {
   }
 }
 
-function renderVaultSetupModal() {
-  const root = document.getElementById('modal-root');
-  root.innerHTML = `
-    <form id="vault-setup-form" class="sheet" data-stop-close="1">
-      <div class="row" style="padding-bottom:8px; border-bottom:1px solid var(--border)">
-        <div class="text-base font-bold">🔒 建立你的加密心情樹洞</div>
-        <button type="button" data-action="close-modal" class="pill pill-subtle">關閉</button>
-      </div>
-      <div class="card-compact text-xs muted" style="background:var(--bg); border:1px solid var(--border); line-height:1.65">
-        你的每篇心情都會先在手機／電腦裡以 <strong style="color:var(--text)">AES-256 真加密</strong> 成亂碼再存檔，連爸媽與資料庫後台都完全看不到內容！
-      </div>
-      <div class="stack" style="gap:6px">
-        <label class="text-sm font-semibold">設定專屬秘密密碼（4～12 位數字或英數）</label>
-        <input id="vault-pin-1" class="input" type="password" inputmode="text" minlength="4" maxlength="12" placeholder="輸入 4～12 位秘密密碼" required />
-      </div>
-      <div class="stack" style="gap:6px">
-        <label class="text-sm font-semibold">再輸入一次確認密碼</label>
-        <input id="vault-pin-2" class="input" type="password" inputmode="text" minlength="4" maxlength="12" placeholder="再次輸入相同密碼" required />
-      </div>
-      <div class="stack" style="gap:6px">
-        <label class="text-sm font-semibold">💡 留給自己的密碼提示語（Tip・必填）</label>
-        <input id="vault-hint-input" class="input" type="text" maxlength="60" placeholder="例：我最愛的球衣背號＋生日月日 / 本命出道年" required />
-        <div class="text-xs muted">忘記密碼時可以看這句提示想起來（請勿直接寫出密碼本身）。</div>
-      </div>
-      <button type="submit" class="btn btn-primary">🔐 建立加密樹洞並產生救援碼</button>
-    </form>
-  `;
-
-  document.getElementById('vault-setup-form').onsubmit = async (e) => {
-    e.preventDefault();
-    const p1 = document.getElementById('vault-pin-1').value.trim();
-    const p2 = document.getElementById('vault-pin-2').value.trim();
-    const hint = document.getElementById('vault-hint-input').value.trim();
-    if (p1.length < 4) {
-      showToast('密碼至少需要 4 碼喔！');
-      return;
-    }
-    if (p1 !== p2) {
-      showToast('兩次輸入的密碼不一樣，請重新確認');
-      return;
-    }
-
-    try {
-      const { vaultData, recoveryCode } = await moodVault.setupNewVault(p1, hint);
-      // 保留既有的封存舊日記本（若是重置後重建）
-      const prevArchived = appState.moodVault?.archivedBooks || [];
-      vaultData.archivedBooks = prevArchived;
-      appState.moodVault = vaultData;
-      // 立刻存檔（含立即寫入雲端）並重繪主畫面，確保今日頁與戰報頁同步更新為已建立狀態！
-      storage.saveState(appState, { immediate: true });
-      renderAll();
-      renderVaultRecoveryReceipt(recoveryCode, hint);
-    } catch (err) {
-      showToast('建立加密樹洞失敗：' + (err?.message || '請重試'));
-    }
-  };
+function startVaultPinFlow(mode, { pendingRecoveryMaster = null, showHint = false } = {}) {
+  pinPad.active = true;
+  pinPad.mode = mode;
+  pinPad.step = 'enter';
+  pinPad.buffer = '';
+  pinPad.firstPin = '';
+  pinPad.showHint = showHint;
+  pinPad.busy = false;
+  if (pendingRecoveryMaster) {
+    pinPad.pendingRecoveryMaster = pendingRecoveryMaster;
+  }
+  rerenderActivePinScreen();
 }
 
-function renderVaultRecoveryReceipt(recoveryCode, hint) {
+function rerenderActivePinScreen() {
+  if (pinPad.mode === 'unlock') {
+    renderVaultLockModal();
+  } else {
+    renderVaultPinFlowModal();
+  }
+}
+
+async function handlePinDigitInput(digit) {
+  if (!pinPad.active || pinPad.busy || pinPad.step === 'hint') return;
+  if (pinPad.buffer.length >= PIN_LEN) return;
+  pinPad.buffer += digit;
+  rerenderActivePinScreen();
+
+  if (pinPad.buffer.length < PIN_LEN) return;
+
+  // 已輸入滿 6 碼 → 依模式自動觸發下一步或解鎖！
+  const entered = pinPad.buffer;
+  pinPad.busy = true;
+
+  if (pinPad.mode === 'unlock') {
+    try {
+      await moodVault.unlockWithPin(appState.moodVault, entered);
+      clearPinPadState();
+      if (vaultPendingMoodAfterUnlock) vaultSelectedMood = vaultPendingMoodAfterUnlock;
+      else {
+        const ex = moodVault.getDecryptedEntry(vaultWriteDateKey);
+        vaultSelectedMood = ex?.mood || 'calm';
+      }
+      renderVaultUnlockedModal();
+    } catch {
+      pinPad.buffer = '';
+      pinPad.busy = false;
+      rerenderActivePinScreen();
+      shakePinDots();
+      showToast('❌ 6 碼密碼不正確，可點下方看提示或用救援碼');
+    }
+    return;
+  }
+
+  // setup / recover / change 兩次輸入確認流程
+  if (pinPad.step === 'enter') {
+    pinPad.firstPin = entered;
+    pinPad.buffer = '';
+    pinPad.step = 'confirm';
+    pinPad.busy = false;
+    rerenderActivePinScreen();
+    return;
+  }
+
+  if (pinPad.step === 'confirm') {
+    if (entered !== pinPad.firstPin) {
+      pinPad.buffer = '';
+      pinPad.firstPin = '';
+      pinPad.step = 'enter';
+      pinPad.busy = false;
+      rerenderActivePinScreen();
+      shakePinDots();
+      showToast('❌ 兩次 6 碼不一致，請重新輸入第一次');
+      return;
+    }
+    pinPad.step = 'hint';
+    pinPad.active = false;
+    pinPad.busy = false;
+    renderVaultPinFlowModal();
+  }
+}
+
+function renderVaultPinFlowModal() {
   const root = document.getElementById('modal-root');
+  const isSetup = pinPad.mode === 'setup';
+  const isRecover = pinPad.mode === 'recover';
+  const isChange = pinPad.mode === 'change';
+
+  const headerTitle = isSetup
+    ? '🔒 建立你的 6 碼加密樹洞'
+    : isRecover
+    ? '🔑 第 2 步：設定新 6 碼密碼'
+    : '🔑 更換 6 碼秘密密碼';
+
+  const cancelBtn = isChange
+    ? `<button type="button" id="btn-cancel-pin-flow" class="pill pill-subtle">返回安全中心</button>`
+    : `<button type="button" data-action="close-modal" class="pill pill-subtle">關閉</button>`;
+
+  if (pinPad.step === 'hint') {
+    const defaultHint = isSetup ? '' : appState.moodVault?.hint || '';
+    const submitLabel = isSetup
+      ? '🔐 建立樹洞並產生救援碼'
+      : isRecover
+      ? '🎉 儲存新 6 碼並救回所有舊日記'
+      : '✅ 儲存新 6 碼密碼與提示語';
+
+    root.innerHTML = `
+      <form id="vault-hint-step-form" class="sheet" data-stop-close="1" autocomplete="off">
+        <div class="row" style="padding-bottom:8px; border-bottom:1px solid var(--border)">
+          <div class="text-base font-bold">${headerTitle}</div>
+          ${cancelBtn}
+        </div>
+        <div class="card-compact text-sm" style="background:var(--bg); border:1px solid var(--rest); color:var(--rest)">
+          ✅ 新的 6 位數字密碼已確認完成！
+        </div>
+        <div class="stack" style="gap:6px">
+          <label class="text-sm font-bold">💡 留給自己的密碼提示語（Tip・${isSetup ? '必填' : '可修改'}）</label>
+          <input id="vault-hint-field" class="input" type="text" name="cointime-pin-hint" autocomplete="off" maxlength="60"
+            placeholder="例：我最愛的球衣背號＋生日月日 / 本命出道年" value="${esc(defaultHint)}" ${isSetup ? 'required' : ''} />
+          <div class="text-xs muted">忘記密碼時可看這句提示想起來（請勿直接寫出 6 碼本身）。</div>
+        </div>
+        <div class="row" style="gap:8px">
+          <button type="button" id="btn-repick-pin" class="btn btn-outline text-sm">重選 6 碼</button>
+          <button type="submit" class="btn btn-primary text-sm" style="flex:1">${submitLabel}</button>
+        </div>
+      </form>
+    `;
+
+    const cancelEl = document.getElementById('btn-cancel-pin-flow');
+    if (cancelEl) {
+      cancelEl.onclick = () => {
+        clearPinPadState();
+        renderVaultUnlockedModal();
+      };
+    }
+
+    document.getElementById('btn-repick-pin').onclick = () => {
+      pinPad.active = true;
+      pinPad.step = 'enter';
+      pinPad.buffer = '';
+      pinPad.firstPin = '';
+      renderVaultPinFlowModal();
+    };
+
+    document.getElementById('vault-hint-step-form').onsubmit = async (e) => {
+      e.preventDefault();
+      const hint = document.getElementById('vault-hint-field').value.trim();
+      const newPin = pinPad.firstPin;
+      try {
+        if (isSetup) {
+          const { vaultData, recoveryCode } = await moodVault.setupNewVault(newPin, hint);
+          const prevArchived = appState.moodVault?.archivedBooks || [];
+          vaultData.archivedBooks = prevArchived;
+          appState.moodVault = vaultData;
+          clearPinPadState();
+          storage.saveState(appState, { immediate: true });
+          renderAll();
+          renderVaultRecoveryReceipt(recoveryCode, hint, { isNewSetup: true });
+        } else if (isRecover) {
+          const rawMaster = pinPad.pendingRecoveryMaster;
+          pinPad.pendingRecoveryMaster = null; // 移交給 moodVault 控管
+          await moodVault.finishRecoveryWithNewPin(appState.moodVault, rawMaster, newPin, hint);
+          moodVault.disableBiometric(getAccountScope());
+          clearPinPadState();
+          storage.saveState(appState, { immediate: true });
+          renderAll();
+          showToast('🎉 救援成功！舊日記已無損救回並改為新 6 碼密碼！');
+          renderVaultUnlockedModal();
+        } else if (isChange) {
+          await moodVault.changePinAndHint(appState.moodVault, newPin, hint);
+          clearPinPadState();
+          storage.saveState(appState, { immediate: true });
+          renderAll();
+          showToast('🔑 已成功更換新的 6 碼秘密密碼！');
+          renderVaultUnlockedModal();
+        }
+      } catch (err) {
+        showToast('儲存失敗：' + (err?.message || '請重試'));
+      }
+    };
+    return;
+  }
+
+  const stepPrompt =
+    pinPad.step === 'enter'
+      ? isSetup
+        ? '請點選一組你好記的 6 位數字（就像手機解鎖密碼）'
+        : '請輸入新的 6 位數字密碼'
+      : '再點一次相同的 6 位數字做確認';
+
+  root.innerHTML = `
+    <div class="sheet" data-stop-close="1">
+      <div class="row" style="padding-bottom:8px; border-bottom:1px solid var(--border)">
+        <div class="text-base font-bold">${headerTitle}</div>
+        ${cancelBtn}
+      </div>
+      ${
+        isSetup && pinPad.step === 'enter'
+          ? `<div class="card-compact text-xs muted" style="background:var(--bg); border:1px solid var(--border); line-height:1.6">
+               每篇心情都會在手機端以 <strong style="color:var(--text)">AES-256 真加密</strong> 才同步，連後台也看不到！使用自訂 6 碼數字鎖，完全不會被 iPhone 自動亂填干擾。
+             </div>`
+          : ''
+      }
+      <div class="stack" style="align-items:center; gap:4px; text-align:center">
+        <div class="text-sm font-bold" style="color:${pinPad.step === 'confirm' ? 'var(--study)' : 'var(--text)'}">${stepPrompt}</div>
+        <div class="text-xs muted">步驟 ${pinPad.step === 'enter' ? '1 / 3' : '2 / 3'}（電腦也可直接敲數字鍵）</div>
+      </div>
+      ${renderPinPadMarkup()}
+    </div>
+  `;
+
+  const cancelEl = document.getElementById('btn-cancel-pin-flow');
+  if (cancelEl) {
+    cancelEl.onclick = () => {
+      clearPinPadState();
+      renderVaultUnlockedModal();
+    };
+  }
+}
+
+function renderVaultRecoveryReceipt(recoveryCode, hint, { isNewSetup = false } = {}) {
+  const root = document.getElementById('modal-root');
+  const scope = getAccountScope();
+  const showBioOffer = isNewSetup && vaultBioSupported && !moodVault.hasBiometricEnabled(scope);
+
   root.innerHTML = `
     <div class="sheet" data-stop-close="1">
       <div class="row" style="padding-bottom:8px; border-bottom:1px solid var(--border)">
@@ -1832,16 +2107,27 @@ function renderVaultRecoveryReceipt(recoveryCode, hint) {
       <div class="card-compact stack" style="background:var(--bg); border:1.5px solid var(--study); align-items:center; text-align:center; gap:8px">
         <div class="text-xs muted">這組救援碼只會顯示這一次！</div>
         <div class="mono text-lg font-bold" style="color:var(--study); letter-spacing:0.06em; user-select:all">${esc(recoveryCode)}</div>
-        <div class="text-xs muted">提示語：${esc(hint)}</div>
+        <div class="text-xs muted">密碼提示：${esc(hint || '（未填寫）')}</div>
       </div>
       <p class="text-xs muted" style="margin:0; line-height:1.65">
-        因為是真加密，系統無法幫你查密碼。建議把這組救援碼下載存到你自己的 <strong>Google 雲端硬碟（Google Drive）</strong> 或截圖收藏；未來忘記密碼時，用這組救援碼就能無損救回所有舊日記並重設新密碼！
+        建議點下方把這組救援碼存到你自己的 <strong>Google 雲端硬碟（Google Drive）</strong> 或截圖收藏；未來忘記 6 碼密碼時，用這組救援碼就能無損救回所有舊日記！
       </p>
       <div class="row-wrap" style="gap:8px">
         <button id="btn-download-recovery" class="btn btn-subtle text-sm" style="flex:1">📥 存救援碼到 Google Drive</button>
         <button id="btn-copy-recovery" class="btn btn-outline text-sm">📋 複製</button>
       </div>
-      <button id="btn-enter-vault-after-setup" class="btn btn-primary">我已存好，進入我的秘密樹洞 ›</button>
+      ${
+        showBioOffer
+          ? `
+            <div class="card-compact stack" style="background:var(--bg); border:1px solid var(--border); gap:8px">
+              <div class="text-xs font-bold">🧬 順便開啟這支手機的 Face ID／指紋快速解鎖？</div>
+              <div class="text-xs muted">之後刷臉 0.5 秒就進樹洞（不想開也沒關係，隨時可在「⚙️ 安全」開關）。</div>
+              <button id="btn-setup-bio-now" class="btn btn-subtle text-sm">🧬 立即啟用 Face ID／指紋</button>
+            </div>
+          `
+          : ''
+      }
+      <button id="btn-enter-vault-after-setup" class="btn btn-primary">${isNewSetup ? '我已存好，進入我的秘密樹洞 ›' : '我已存好，返回安全中心 ›'}</button>
     </div>
   `;
 
@@ -1857,6 +2143,19 @@ function renderVaultRecoveryReceipt(recoveryCode, hint) {
       showToast('請長按上方救援碼文字複製');
     }
   };
+  const bioNowBtn = document.getElementById('btn-setup-bio-now');
+  if (bioNowBtn) {
+    bioNowBtn.onclick = async () => {
+      try {
+        await moodVault.enableBiometric(scope, formatDisplayName(appState.settings, cloudUser));
+        showToast('🧬 已啟用本機 Face ID／指紋快速解鎖！');
+        bioNowBtn.textContent = '✅ Face ID／指紋已啟用';
+        bioNowBtn.disabled = true;
+      } catch (err) {
+        showToast('未啟用生物辨識：' + (err?.message || '已取消，之後仍可在安全中心開啟'));
+      }
+    };
+  }
   document.getElementById('btn-enter-vault-after-setup').onclick = () => {
     if (vaultPendingMoodAfterUnlock) vaultSelectedMood = vaultPendingMoodAfterUnlock;
     renderAll();
@@ -1864,7 +2163,7 @@ function renderVaultRecoveryReceipt(recoveryCode, hint) {
   };
 }
 
-function renderVaultLockModal(showHint = false) {
+function renderVaultLockModal() {
   const root = document.getElementById('modal-root');
   const scope = getAccountScope();
   const hasBio = vaultBioSupported && moodVault.hasBiometricEnabled(scope);
@@ -1879,27 +2178,32 @@ function renderVaultLockModal(showHint = false) {
 
       ${
         hasBio
-          ? `<button id="btn-bio-unlock" class="btn btn-primary" style="padding:13px">🧬 使用 Face ID／指紋快速解鎖</button>`
+          ? `<button id="btn-bio-unlock" class="btn btn-primary" style="padding:12px">🧬 使用 Face ID／指紋快速解鎖</button>`
           : ''
       }
 
-      <form id="vault-unlock-form" class="stack" style="gap:10px">
-        <div class="stack" style="gap:6px">
-          <label class="text-sm font-semibold">輸入你的秘密密碼</label>
-          <input id="vault-unlock-pin" class="input" type="password" placeholder="輸入 4～12 位秘密密碼" required autofocus />
-        </div>
-        <button type="submit" class="btn ${hasBio ? 'btn-subtle' : 'btn-primary'}">🗝️ 密碼解鎖</button>
-      </form>
+      <div class="stack" style="align-items:center; gap:2px; text-align:center">
+        <div class="text-sm font-semibold">請點選你的 6 位數字密碼</div>
+        <div class="text-xs muted">按滿 6 碼自動解鎖（絕不觸發 iPhone 自動亂填）</div>
+      </div>
+
+      ${renderPinPadMarkup()}
 
       ${
-        showHint
-          ? `<div class="card-compact text-sm" style="background:var(--bg); border:1px solid var(--border)">💡 你留的密碼提示：<strong>${esc(hint || '（未設定提示）')}</strong></div>`
+        pinPad.showHint
+          ? `<div class="card-compact text-sm" style="background:var(--bg); border:1px solid var(--border)">💡 你的密碼提示：<strong>${esc(hint || '（未設定提示）')}</strong></div>`
           : ''
       }
 
-      <div class="row" style="padding-top:6px; border-top:1px solid var(--border)">
-        <button id="btn-show-hint" class="text-xs font-semibold" style="color:var(--study)">💡 看一下我的密碼提示</button>
+      <div class="row" style="padding-top:8px; border-top:1px solid var(--border)">
+        <button id="btn-show-hint" class="text-xs font-semibold" style="color:var(--study)">💡 看密碼提示</button>
         <button id="btn-open-forgot" class="text-xs muted" style="text-decoration:underline">忘記密碼？用救援碼或重置</button>
+      </div>
+
+      <div style="text-align:center">
+        <button id="btn-legacy-password-mode" class="text-xs muted" style="text-decoration:underline; opacity:0.8">
+          之前設定的是舊版英數密碼？點此切換解鎖
+        </button>
       </div>
     </div>
   `;
@@ -1909,36 +2213,64 @@ function renderVaultLockModal(showHint = false) {
     bioBtn.onclick = async () => {
       try {
         await moodVault.unlockWithBiometric(appState.moodVault, scope);
+        clearPinPadState();
         if (vaultPendingMoodAfterUnlock) vaultSelectedMood = vaultPendingMoodAfterUnlock;
         else {
           const ex = moodVault.getDecryptedEntry(vaultWriteDateKey);
           vaultSelectedMood = ex?.mood || 'calm';
         }
         renderVaultUnlockedModal();
-      } catch (err) {
-        showToast('生物辨識未通過，請改用密碼解鎖');
+      } catch {
+        showToast('生物辨識未通過，請改用 6 碼密碼解鎖');
       }
     };
   }
 
-  document.getElementById('vault-unlock-form').onsubmit = async (e) => {
+  document.getElementById('btn-show-hint').onclick = () => {
+    pinPad.showHint = true;
+    renderVaultLockModal();
+  };
+  document.getElementById('btn-open-forgot').onclick = () => {
+    clearPinPadState();
+    renderVaultForgotModal();
+  };
+  document.getElementById('btn-legacy-password-mode').onclick = () => {
+    clearPinPadState();
+    renderVaultLegacyUnlockModal();
+  };
+}
+
+function renderVaultLegacyUnlockModal() {
+  const root = document.getElementById('modal-root');
+  root.innerHTML = `
+    <form id="vault-legacy-unlock-form" class="sheet" data-stop-close="1" autocomplete="off">
+      <div class="row" style="padding-bottom:8px; border-bottom:1px solid var(--border)">
+        <div class="text-base font-bold">🔑 舊版英數密碼解鎖</div>
+        <button type="button" id="btn-back-pinpad" class="pill pill-subtle">回 6 碼鍵盤</button>
+      </div>
+      <div class="text-xs muted">若你之前設定的是非 6 位數字（如英數或系統生成密碼），可在此解鎖後至「⚙️ 安全」一鍵改換成 6 位數字鎖！</div>
+      <input id="vault-legacy-pin-input" class="input" type="text" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" placeholder="輸入原本的舊版密碼" required />
+      <button type="submit" class="btn btn-primary">🗝️ 解鎖並進入</button>
+    </form>
+  `;
+
+  document.getElementById('btn-back-pinpad').onclick = () => startVaultPinFlow('unlock');
+  document.getElementById('vault-legacy-unlock-form').onsubmit = async (e) => {
     e.preventDefault();
-    const pin = document.getElementById('vault-unlock-pin').value.trim();
+    const raw = document.getElementById('vault-legacy-pin-input').value.trim();
     try {
-      await moodVault.unlockWithPin(appState.moodVault, pin);
+      await moodVault.unlockWithPin(appState.moodVault, raw);
       if (vaultPendingMoodAfterUnlock) vaultSelectedMood = vaultPendingMoodAfterUnlock;
       else {
         const ex = moodVault.getDecryptedEntry(vaultWriteDateKey);
         vaultSelectedMood = ex?.mood || 'calm';
       }
       renderVaultUnlockedModal();
+      showToast('🔓 解鎖成功！可至「⚙️ 安全」換成 6 碼數字鎖');
     } catch {
-      showToast('❌ 密碼不正確，可點下方看提示或用救援碼');
+      showToast('❌ 舊版密碼不正確，請確認或改用救援碼');
     }
   };
-
-  document.getElementById('btn-show-hint').onclick = () => renderVaultLockModal(true);
-  document.getElementById('btn-open-forgot').onclick = () => renderVaultForgotModal();
 }
 
 function renderVaultForgotModal() {
@@ -1959,20 +2291,21 @@ function renderVaultForgotModal() {
         <div class="font-bold" style="margin-top:2px">💡 ${esc(hint)}</div>
       </div>
 
-      <!-- Layer 2: Lossless Recovery Key -->
-      <form id="vault-recover-form" class="card-compact stack" style="background:var(--bg); border:1px solid var(--border); gap:8px">
-        <div class="text-sm font-bold" style="color:var(--study)">第 2 層・用救援碼無損救回所有舊日記</div>
-        <input id="rec-code-input" class="input mono" type="text" placeholder="貼上救援碼（COIN-XXXX-XXXX-XXXX）" required />
-        <input id="rec-new-pin" class="input" type="password" minlength="4" maxlength="12" placeholder="設定一組新的秘密密碼（4～12 碼）" required />
-        <input id="rec-new-hint" class="input" type="text" maxlength="60" placeholder="新的密碼提示語（選填）" value="${esc(appState.moodVault?.hint || '')}" />
-        <button type="submit" class="btn btn-primary text-sm">🔑 驗證救援碼並救回日記</button>
+      <!-- Layer 2 Step 1 ONLY: Standalone Recovery Code Input (Zero password fields = Zero iOS Gmail overwrite!) -->
+      <form id="vault-verify-rec-form" class="card-compact stack" style="background:var(--bg); border:1px solid var(--border); gap:8px" autocomplete="off">
+        <div class="text-sm font-bold" style="color:var(--study)">第 2 層・用救援碼無損救回所有舊日記（第 1 步）</div>
+        <div class="text-xs muted">先貼上你的救援碼驗證，通過後下一步再用 6 碼數字鍵盤設定新密碼（不會被手機自動填入蓋掉）。</div>
+        <input id="rec-code-input" class="input mono" type="text" name="cointime-recovery-key"
+          autocomplete="off" autocorrect="off" autocapitalize="characters" spellcheck="false"
+          placeholder="貼上救援碼（COIN-XXXX-XXXX-XXXX）" required />
+        <button type="submit" class="btn btn-primary text-sm">🔑 驗證救援碼，前往設新 6 碼 ›</button>
       </form>
 
       <!-- Layer 3: Google Re-Auth Non-Destructive Archive & Reset -->
       <div class="card-compact stack" style="background:var(--bg); border:1px solid var(--border); gap:8px">
         <div class="text-sm font-bold">第 3 層・救援碼也弄丟了？開啟新日記本</div>
         <div class="text-xs muted" style="line-height:1.6">
-          透過你的 Google 帳號重新確認本人身分後，可立刻重設密碼繼續寫新日記！原本打不開的 ${entryCount} 篇舊加密日記會安全<strong>封存（不會刪除）</strong>，以後想起舊密碼隨時還能救回。
+          透過你的 Google 帳號重新確認本人身分後，可立刻重設 6 碼密碼繼續寫新日記！原本打不開的 ${entryCount} 篇舊加密日記會安全<strong>封存（不會刪除）</strong>，以後想起舊密碼隨時還能救回。
         </div>
         <button id="btn-google-reset-vault" class="btn btn-outline text-sm">
           🔄 ${cloudUser ? '驗證我的 Google 帳號並開新本' : '封存舊本並重設新密碼'}
@@ -1981,20 +2314,15 @@ function renderVaultForgotModal() {
     </div>
   `;
 
-  document.getElementById('btn-back-lock').onclick = () => renderVaultLockModal(true);
+  document.getElementById('btn-back-lock').onclick = () => startVaultPinFlow('unlock', { showHint: true });
 
-  document.getElementById('vault-recover-form').onsubmit = async (e) => {
+  document.getElementById('vault-verify-rec-form').onsubmit = async (e) => {
     e.preventDefault();
     const code = document.getElementById('rec-code-input').value.trim();
-    const newPin = document.getElementById('rec-new-pin').value.trim();
-    const newHint = document.getElementById('rec-new-hint').value.trim();
     try {
-      await moodVault.recoverAndResetPin(appState.moodVault, code, newPin, newHint);
-      moodVault.disableBiometric(getAccountScope());
-      storage.saveState(appState, { immediate: true });
-      renderAll();
-      showToast('🎉 救援成功！所有舊日記已無損救回並套用新密碼！');
-      renderVaultUnlockedModal();
+      const rawMaster = await moodVault.verifyRecoveryCode(appState.moodVault, code);
+      showToast('✅ 救援碼驗證成功！請設定新的 6 碼密碼');
+      startVaultPinFlow('recover', { pendingRecoveryMaster: rawMaster });
     } catch {
       showToast('❌ 救援碼不正確，請檢查大小寫與連字號');
     }
@@ -2002,7 +2330,7 @@ function renderVaultForgotModal() {
 
   document.getElementById('btn-google-reset-vault').onclick = async () => {
     const okConfirm = confirm(
-      '這會把目前的加密樹洞安全「封存」起來（不會刪除），並讓你設定全新密碼開始寫新日記。確定要繼續嗎？'
+      '這會把目前的加密樹洞安全「封存」起來（不會刪除），並讓你設定全新 6 碼密碼開始寫新日記。確定要繼續嗎？'
     );
     if (!okConfirm) return;
 
@@ -2034,8 +2362,8 @@ function renderVaultForgotModal() {
     };
     storage.saveState(appState, { immediate: true });
     renderAll();
-    showToast('📦 舊日記本已安全封存！請設定新密碼開啟新日記本');
-    renderVaultSetupModal();
+    showToast('📦 舊日記本已安全封存！請設定新 6 碼密碼開啟新本');
+    startVaultPinFlow('setup');
   };
 }
 
@@ -2201,7 +2529,7 @@ function renderVaultUnlockedModal() {
           <div class="setting-copy">
             <div class="text-sm font-bold">🧬 本機 Face ID／指紋快速解鎖</div>
             <div class="text-xs muted">
-              ${vaultBioSupported ? (bioOn ? '已在此裝置啟用，下次點一下刷臉／指紋即可解鎖' : '啟用後在這台裝置免打密碼即可刷臉／指紋開鎖') : '此瀏覽器／裝置目前不支援生物辨識，將使用秘密密碼保護'}
+              ${vaultBioSupported ? (bioOn ? '已在此裝置啟用，下次刷臉／指紋 0.5 秒解鎖（隨時可關閉）' : '啟用後在這支手機免按 6 碼即可刷臉／指紋解鎖') : '此瀏覽器／裝置目前不支援生物辨識，將使用 6 碼數字密碼保護'}
             </div>
           </div>
           ${
@@ -2209,6 +2537,24 @@ function renderVaultUnlockedModal() {
               ? `<button data-action="vault-toggle-bio" class="btn ${bioOn ? 'btn-outline' : 'btn-subtle'} text-xs" style="padding:7px 12px">${bioOn ? '關閉' : '啟用'}</button>`
               : ''
           }
+        </div>
+
+        <div class="card-compact stack" style="background:var(--bg); border:1px solid var(--border); gap:10px">
+          <div class="setting-row">
+            <div class="setting-copy">
+              <div class="text-sm font-bold">🔑 更換 6 碼密碼／提示語</div>
+              <div class="text-xs muted">隨時可換成新的 6 位數字密碼，所有舊日記完整保留</div>
+            </div>
+            <button data-action="vault-change-pin" class="btn btn-subtle text-xs" style="padding:7px 12px">更換密碼</button>
+          </div>
+          <div class="divider"></div>
+          <div class="setting-row">
+            <div class="setting-copy">
+              <div class="text-sm font-bold">🛟 重新產生專屬救援碼</div>
+              <div class="text-xs muted">如果原本的救援碼不見了，可立刻重發一組（舊碼自動作廢）</div>
+            </div>
+            <button data-action="vault-regen-recovery" class="btn btn-outline text-xs" style="padding:7px 12px">重新產生</button>
+          </div>
         </div>
 
         ${
@@ -2246,7 +2592,7 @@ function renderVaultUnlockedModal() {
         <button data-action="vault-set-tab" data-tab="write" class="${vaultActiveTab === 'write' ? 'active' : ''}">✍️ 寫心情</button>
         <button data-action="vault-set-tab" data-tab="month" class="${vaultActiveTab === 'month' ? 'active' : ''}">📅 月曆</button>
         <button data-action="vault-set-tab" data-tab="year" class="${vaultActiveTab === 'year' ? 'active' : ''}">🧩 全年</button>
-        <button data-action="vault-set-tab" data-tab="backup" class="${vaultActiveTab === 'backup' ? 'active' : ''}">📤 備份</button>
+        <button data-action="vault-set-tab" data-tab="backup" class="${vaultActiveTab === 'backup' ? 'active' : ''}">⚙️ 安全</button>
       </div>
 
       ${tabContentHtml}
@@ -2297,39 +2643,73 @@ function renderVaultUnlockedModal() {
 
 function renderAddSheet() {
   const root = document.getElementById('modal-root');
-  const currentSubject = getSubjectById(sheetSubjectId);
+  const hwSubjects = getHomeworkSubjects();
+  const studySubjects = getStudySubjects(appState);
+  const allValidIds = [...hwSubjects, ...studySubjects].map((s) => s.id);
+  if (!allValidIds.includes(sheetSubjectId)) {
+    sheetSubjectId = studySubjects[0]?.id || 'math';
+  }
+  const currentSubject = getSubjectById(sheetSubjectId, appState);
   if (sheetType === 'study' && sheetSubjectId !== 'cram_hw') {
     sheetCountsExam = currentSubject.defaultCountsExam;
   }
 
   let bodyHtml = '';
   if (sheetType === 'study') {
+    const cramSubs = getCramSubSubjects(appState);
     bodyHtml = `
-      <div class="h-scroll">
-        ${SUBJECT_MENU.map(
-          (sub) => `
-          <button data-action="sheet-select-subject" data-id="${sub.id}" class="pill"
-            style="border-color:${sub.id === sheetSubjectId ? 'var(--study)' : 'var(--border)'}; background:${sub.id === sheetSubjectId ? 'var(--subtle)' : 'var(--bg)'}">
-            ${sub.icon} ${sub.name}
-          </button>
-        `
-        ).join('')}
+      <div class="stack" style="gap:8px">
+        <div class="stack" style="gap:5px">
+          <div class="text-xs font-semibold muted">日常作業</div>
+          <div class="row-wrap" style="gap:7px">
+            ${hwSubjects
+              .map(
+                (sub) => `
+              <button data-action="sheet-select-subject" data-id="${sub.id}" class="pill"
+                style="border-color:${sub.id === sheetSubjectId ? 'var(--study)' : 'var(--border)'}; background:${sub.id === sheetSubjectId ? 'var(--subtle)' : 'var(--bg)'}">
+                ${sub.icon} ${esc(sub.name)}
+              </button>
+            `
+              )
+              .join('')}
+          </div>
+        </div>
+        <div class="stack" style="gap:5px">
+          <div class="row">
+            <span class="text-xs font-semibold muted">我的科目</span>
+            <button data-action="open-subject-manager" class="text-xs muted" style="text-decoration:underline">＋自訂／改名</button>
+          </div>
+          <div class="row-wrap" style="gap:7px">
+            ${studySubjects
+              .map(
+                (sub) => `
+              <button data-action="sheet-select-subject" data-id="${sub.id}" class="pill"
+                style="border-color:${sub.id === sheetSubjectId ? 'var(--study)' : 'var(--border)'}; background:${sub.id === sheetSubjectId ? 'var(--subtle)' : 'var(--bg)'}">
+                ${sub.icon} ${esc(sub.name)}
+              </button>
+            `
+              )
+              .join('')}
+          </div>
+        </div>
       </div>
 
       ${
         sheetSubjectId === 'cram_hw'
           ? `
             <div class="stack" style="gap:8px; padding:11px 13px; border-radius:14px; background:var(--bg); border:1px solid var(--border)">
-              <div class="text-xs muted">可選填補習科目（不選也能 1 秒直接記）：</div>
+              <div class="text-xs muted">可選填補習科目（自動連動你的科目清單・不選也能 1 秒直接記）：</div>
               <div class="row-wrap" style="gap:6px">
-                ${CRAM_SUB_SUBJECTS.map(
-                  (cs) => `
-                  <button data-action="sheet-select-cram-sub" data-sub="${cs}" class="pill"
+                ${cramSubs
+                  .map(
+                    (cs) => `
+                  <button data-action="sheet-select-cram-sub" data-sub="${esc(cs)}" class="pill"
                     style="padding:5px 11px; border-color:${sheetCramSub === cs ? 'var(--study)' : 'var(--border)'}; background:${sheetCramSub === cs ? 'var(--subtle)' : 'transparent'}">
-                    ${cs}
+                    ${esc(cs)}
                   </button>
                 `
-                ).join('')}
+                  )
+                  .join('')}
               </div>
               <label class="row" style="justify-content:flex-start; gap:8px; font-size:0.84rem; cursor:pointer">
                 <input type="checkbox" id="cram-counts-exam-chk" ${sheetCountsExam ? 'checked' : ''} />
@@ -2435,10 +2815,12 @@ function renderAddSheet() {
 function addTaskToCurrentDay({ type, subjectId, cramSub, title, coins, countsExam }) {
   const day = getOrInitDay(appState, currentDateKey);
   day.chillDay = false;
+  const subMeta = subjectId ? getSubjectById(subjectId, appState) : null;
   day.tasks.push({
     id: `t-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
     type,
     subjectId: subjectId || '',
+    subjectNameSnapshot: subMeta ? subMeta.name : '',
     cramSub: cramSub || '',
     title,
     coins: Number(coins) || 0.5,
@@ -2450,10 +2832,95 @@ function addTaskToCurrentDay({ type, subjectId, cramSub, title, coins, countsExa
   showToast(type === 'hole' ? '⚫ 已誠實記錄黑洞時間，沒關係休息一下！' : `✨ 已排入 ${coins} 枚金幣！`);
 }
 
-/* ---------- Modals: Exam / Unit Grid / Reflection / Reward ---------- */
+/* ---------- Modal: Subject Manager (Rename / Add / Delete / Reset) ---------- */
+let subjectMgrNewIcon = '📚';
+
+function openSubjectManagerModal() {
+  const root = document.getElementById('modal-root');
+  delete root.dataset.modalKind;
+  renderSubjectManagerModal();
+  root.classList.remove('hidden');
+}
+
+function renderSubjectManagerModal() {
+  const root = document.getElementById('modal-root');
+  const list = getStudySubjects(appState);
+
+  root.innerHTML = `
+    <div class="sheet" data-stop-close="1">
+      <div class="row" style="padding-bottom:8px; border-bottom:1px solid var(--border)">
+        <div class="text-base font-bold">📚 管理我的學習科目（${list.length} / 12）</div>
+        <button data-action="close-modal" class="pill pill-subtle">完成</button>
+      </div>
+      <div class="text-xs muted">可自由改名（例如自然 → 理化）或新增科目；改名會無痛同步到所有歷史戰報與補習班標籤！</div>
+
+      <div class="stack" style="gap:8px">
+        ${list
+          .map(
+            (sub, idx) => `
+          <div class="row" style="gap:6px; padding:8px 10px; border-radius:14px; background:var(--bg); border:1px solid var(--border)">
+            <select data-action="sub-icon-change" data-idx="${idx}" class="input" style="width:62px; padding:6px 4px; text-align:center">
+              ${SUBJECT_ICON_CHOICES.map((ic) => `<option value="${ic}" ${sub.icon === ic ? 'selected' : ''}>${ic}</option>`).join('')}
+            </select>
+            <input type="text" data-action="sub-name-change" data-idx="${idx}" value="${esc(sub.name)}" maxlength="12" class="input" style="padding:7px 10px" />
+            ${
+              list.length > 1
+                ? `<button data-action="sub-delete" data-idx="${idx}" class="text-xs muted" style="padding:6px">刪除</button>`
+                : ''
+            }
+          </div>
+        `
+          )
+          .join('')}
+      </div>
+
+      ${
+        list.length < 12
+          ? `
+            <form id="add-subject-form" class="card-compact stack" style="background:var(--bg); border:1px solid var(--border); gap:8px">
+              <div class="text-xs font-bold">＋ 新增一個學習科目</div>
+              <div class="row" style="gap:6px">
+                <select id="new-sub-icon" class="input" style="width:64px; padding:7px 4px; text-align:center">
+                  ${SUBJECT_ICON_CHOICES.map((ic) => `<option value="${ic}" ${subjectMgrNewIcon === ic ? 'selected' : ''}>${ic}</option>`).join('')}
+                </select>
+                <input id="new-sub-name" class="input" type="text" maxlength="12" placeholder="例：理化 / 生物 / 歷史 / 程式 / 作文" required />
+                <button type="submit" class="btn btn-primary text-xs" style="padding:9px 12px">新增</button>
+              </div>
+            </form>
+          `
+          : `<div class="text-xs muted">已達上限 12 個科目，刪除不需要的科目即可再新增。</div>`
+      }
+
+      <div class="row" style="padding-top:6px; border-top:1px solid var(--border)">
+        <button data-action="sub-reset-defaults" class="text-xs muted" style="text-decoration:underline">↺ 恢復預設五科（國英數自社）</button>
+        <button data-action="close-modal" class="btn btn-subtle text-xs" style="padding:7px 14px">關閉</button>
+      </div>
+    </div>
+  `;
+
+  const addForm = document.getElementById('add-subject-form');
+  if (addForm) {
+    addForm.onsubmit = (e) => {
+      e.preventDefault();
+      const icon = document.getElementById('new-sub-icon')?.value || '📚';
+      const name = document.getElementById('new-sub-name')?.value.trim();
+      if (!name) return;
+      const cur = getStudySubjects(appState).map((s) => ({ id: s.id, name: s.name, icon: s.icon }));
+      cur.push({ id: `sub-${Date.now().toString(36)}`, name, icon });
+      appState.settings.customSubjects = cur;
+      subjectMgrNewIcon = '📚';
+      saveAndRender();
+      renderSubjectManagerModal();
+      showToast(`📚 已新增科目「${icon} ${name}」！`);
+    };
+  }
+}
+
+/* ---------- Modals: Exam / Target & Scope Memo / Reflection / Reward ---------- */
 function openAddExamModal() {
   const root = document.getElementById('modal-root');
   const defaultDate = shiftDateKey(formatDateKey(), 14);
+  const studySubs = getStudySubjects(appState);
   root.innerHTML = `
     <form id="add-exam-form" class="sheet" data-stop-close="1">
       <div class="row" style="padding-bottom:8px; border-bottom:1px solid var(--border)">
@@ -2483,20 +2950,18 @@ function openAddExamModal() {
         <input id="exam-date-input" class="input" type="date" value="${defaultDate}" required />
       </div>
       <div class="stack" style="gap:6px">
-        <div class="text-sm font-semibold">各科目標金幣數（之後可隨時調整）</div>
-        <div style="display:grid; grid-template-columns:repeat(5, 1fr); gap:6px">
-          ${[
-            { id: 'math', name: '數學', def: 6 },
-            { id: 'science', name: '自然', def: 6 },
-            { id: 'english', name: '英文', def: 4 },
-            { id: 'chinese', name: '國文', def: 4 },
-            { id: 'social', name: '社會', def: 4 }
-          ]
+        <label class="text-sm font-semibold">範圍備忘（選填）</label>
+        <input id="exam-scope-input" class="input" type="text" maxlength="60" placeholder="例：第 1-4 冊總複習 / 數學 2-1~3-2" />
+      </div>
+      <div class="stack" style="gap:6px">
+        <div class="text-sm font-semibold">各科目標金幣數（設 0 表示此考不計該科）</div>
+        <div style="display:grid; grid-template-columns:repeat(auto-fill, minmax(72px, 1fr)); gap:8px">
+          ${studySubs
             .map(
               (sub) => `
               <div class="stack" style="gap:4px; align-items:center">
-                <span class="text-xs muted">${sub.name}</span>
-                <input type="number" min="0" max="60" value="${sub.def}" data-exam-sub="${sub.id}" class="input" style="padding:7px 4px; text-align:center" />
+                <span class="text-xs muted" style="white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:100%">${sub.icon}${esc(sub.name)}</span>
+                <input type="number" min="0" max="60" value="${['math', 'science'].includes(sub.id) ? 6 : 4}" data-exam-sub="${sub.id}" class="input" style="padding:7px 4px; text-align:center" />
               </div>
             `
             )
@@ -2513,6 +2978,7 @@ function openAddExamModal() {
     const name = document.getElementById('exam-name-input').value.trim();
     const type = document.getElementById('exam-type-input').value;
     const date = document.getElementById('exam-date-input').value;
+    const scopeNote = document.getElementById('exam-scope-input').value.trim();
     const prepWeeks = Math.max(1, Number(document.getElementById('exam-weeks-input').value) || 2);
     if (!name || !date) return;
 
@@ -2520,7 +2986,7 @@ function openAddExamModal() {
     root.querySelectorAll('[data-exam-sub]').forEach((inp) => {
       const target = Number(inp.value) || 0;
       if (target > 0) {
-        subjects.push({ subjectId: inp.dataset.examSub, target, unitCount: 0, units: [] });
+        subjects.push({ subjectId: inp.dataset.examSub, target, note: '' });
       }
     });
 
@@ -2530,12 +2996,13 @@ function openAddExamModal() {
       type,
       date,
       prepWeeks,
+      scopeNote,
       hideDays: false,
       collapsed: false,
       archived: false,
       reflection: '',
       createdAt: formatDateKey(),
-      subjects: subjects.length ? subjects : [{ subjectId: 'math', target: 6, unitCount: 0, units: [] }]
+      subjects: subjects.length ? subjects : [{ subjectId: studySubs[0]?.id || 'math', target: 6, note: '' }]
     });
     examFilter = 'active';
     closeModal();
@@ -2576,13 +3043,13 @@ function openUnitConfigModal(examId, sIdx) {
   const ex = appState.exams.find((e) => e.id === examId);
   if (!ex || !ex.subjects[sIdx]) return;
   const subObj = ex.subjects[sIdx];
-  const meta = getSubjectById(subObj.subjectId);
+  const meta = getSubjectById(subObj.subjectId, appState);
 
   const root = document.getElementById('modal-root');
   root.innerHTML = `
     <form id="unit-config-form" class="sheet" data-stop-close="1">
       <div class="row" style="padding-bottom:8px; border-bottom:1px solid var(--border)">
-        <div class="text-base font-bold">${meta.icon} ${meta.name} — 目標與單元小方格</div>
+        <div class="text-base font-bold">${meta.icon} ${esc(meta.name)} — 目標與範圍備忘</div>
         <button type="button" data-action="close-modal" class="pill pill-subtle">關閉</button>
       </div>
       <div class="stack" style="gap:6px">
@@ -2590,9 +3057,8 @@ function openUnitConfigModal(examId, sIdx) {
         <input id="unit-target-input" class="input" type="number" min="1" max="80" value="${subObj.target || 4}" />
       </div>
       <div class="stack" style="gap:6px">
-        <label class="text-sm font-semibold">講義／範圍共有幾個單元？（設 0 則隱藏小方格）</label>
-        <input id="unit-count-input" class="input" type="number" min="0" max="40" value="${(subObj.units || []).length}" />
-        <div class="text-xs muted">不用打章節名字！輸入單元數（例：12）就會產生 12 格小方塊，過完一單元點亮一格。</div>
+        <label class="text-sm font-semibold">該科範圍備忘（選填・留空則隱藏）</label>
+        <input id="unit-note-input" class="input" type="text" maxlength="60" value="${esc(subObj.note || '')}" placeholder="例：理化 3-1~4-2、113會考考古題、L4-L6單字" />
       </div>
       <button type="submit" class="btn btn-primary">儲存設定</button>
     </form>
@@ -2601,16 +3067,11 @@ function openUnitConfigModal(examId, sIdx) {
 
   document.getElementById('unit-config-form').onsubmit = (e) => {
     e.preventDefault();
-    const newTarget = Math.max(1, Number(document.getElementById('unit-target-input').value) || 4);
-    const newCount = Math.max(0, Math.min(40, Number(document.getElementById('unit-count-input').value) || 0));
-    const oldUnits = Array.isArray(subObj.units) ? subObj.units : [];
-    const nextUnits = Array.from({ length: newCount }, (_, i) => oldUnits[i] || 0);
-    subObj.target = newTarget;
-    subObj.unitCount = newCount;
-    subObj.units = nextUnits;
+    subObj.target = Math.max(1, Number(document.getElementById('unit-target-input').value) || 4);
+    subObj.note = document.getElementById('unit-note-input').value.trim();
     closeModal();
     saveAndRender();
-    showToast('已更新科目目標與單元小方格');
+    showToast('已更新該科目標與範圍備忘');
   };
 }
 
@@ -2977,6 +3438,41 @@ document.addEventListener('click', async (e) => {
       openVaultFlow({ tab: 'write', preselectMood: btn.dataset.mood });
       break;
 
+    case 'pin-digit':
+      await handlePinDigitInput(btn.dataset.digit);
+      break;
+
+    case 'pin-back':
+      if (pinPad.active && !pinPad.busy && pinPad.buffer.length > 0) {
+        pinPad.buffer = pinPad.buffer.slice(0, -1);
+        rerenderActivePinScreen();
+      }
+      break;
+
+    case 'pin-clear':
+      if (pinPad.active && !pinPad.busy) {
+        pinPad.buffer = '';
+        rerenderActivePinScreen();
+      }
+      break;
+
+    case 'vault-change-pin':
+      startVaultPinFlow('change');
+      break;
+
+    case 'vault-regen-recovery': {
+      if (!confirm('確定要產生一組全新的專屬救援碼嗎？（產生後，以前那組舊救援碼將會自動失效）')) return;
+      try {
+        const newCode = await moodVault.regenerateRecoveryCode(appState.moodVault);
+        storage.saveState(appState, { immediate: true });
+        renderVaultRecoveryReceipt(newCode, appState.moodVault?.hint || '', { isNewSetup: false });
+        showToast('🛟 已產生全新救援碼！記得存到自己的 Google Drive');
+      } catch (err) {
+        showToast('產生失敗：' + (err?.message || '請重試'));
+      }
+      break;
+    }
+
     case 'vault-set-tab':
       vaultActiveTab = btn.dataset.tab;
       moodVault.touchActivity();
@@ -3141,7 +3637,7 @@ document.addEventListener('click', async (e) => {
       const keptDone = day.tasks.filter((t) => t.done);
       const usedDone = keptDone.reduce((s, t) => s + (Number(t.coins) || 0), 0);
       const leftForCombo = Math.max(4, day.freeCoins - usedDone);
-      day.tasks = [...keptDone, ...generateInterleavedCombo(leftForCombo, true)];
+      day.tasks = [...keptDone, ...generateInterleavedCombo(leftForCombo, true, appState)];
       saveAndRender();
       showToast('🎲 已幫你排好一組「文理交替＋穿插玩樂」套餐！');
       break;
@@ -3167,7 +3663,7 @@ document.addEventListener('click', async (e) => {
 
     case 'sheet-select-subject': {
       sheetSubjectId = btn.dataset.id;
-      const sub = getSubjectById(sheetSubjectId);
+      const sub = getSubjectById(sheetSubjectId, appState);
       sheetCountsExam = sub.defaultCountsExam;
       renderAddSheet();
       break;
@@ -3179,7 +3675,7 @@ document.addEventListener('click', async (e) => {
       break;
 
     case 'add-preset-card': {
-      const sub = getSubjectById(sheetSubjectId);
+      const sub = getSubjectById(sheetSubjectId, appState);
       const card = sub.cards[Number(btn.dataset.idx)];
       if (!card) return;
       addTaskToCurrentDay({
@@ -3339,15 +3835,29 @@ document.addEventListener('click', async (e) => {
       openUnitConfigModal(btn.dataset.exam, Number(btn.dataset.sidx));
       break;
 
-    case 'cycle-unit': {
-      const ex = appState.exams.find((x) => x.id === btn.dataset.exam);
-      const sub = ex?.subjects?.[Number(btn.dataset.sidx)];
-      if (!sub || !Array.isArray(sub.units)) return;
-      const uIdx = Number(btn.dataset.uidx);
-      sub.units[uIdx] = ((sub.units[uIdx] || 0) + 1) % 3;
+    case 'open-subject-manager':
+      openSubjectManagerModal();
+      break;
+
+    case 'sub-delete': {
+      const idx = Number(btn.dataset.idx);
+      const cur = getStudySubjects(appState).map((s) => ({ id: s.id, name: s.name, icon: s.icon }));
+      if (cur.length <= 1 || !cur[idx]) return;
+      const [removed] = cur.splice(idx, 1);
+      appState.settings.customSubjects = cur;
       saveAndRender();
+      renderSubjectManagerModal();
+      showToast(`已刪除科目「${removed.name}」（歷史紀錄仍完整保留）`);
       break;
     }
+
+    case 'sub-reset-defaults':
+      if (!confirm('確定要恢復成預設五科（數學、自然、英文、國文、社會）嗎？（歷史紀錄不會受影響）')) return;
+      appState.settings.customSubjects = DEFAULT_STUDY_SUBJECTS.map((s) => ({ ...s }));
+      saveAndRender();
+      renderSubjectManagerModal();
+      showToast('↺ 已恢復預設五科（國英數自社）');
+      break;
 
     case 'delete-exam':
       if (!confirm('確定要刪除這個考試進度條嗎？')) return;
@@ -3445,6 +3955,29 @@ document.addEventListener('change', (e) => {
     appState.settings.vacationCoins = Math.max(2, Math.min(24, Number(target.value) || 14));
     storage.saveState(appState);
     showToast(`已更新寒暑假預設自由金幣為 ${appState.settings.vacationCoins} 枚`);
+  } else if (target.dataset.action === 'sub-icon-change') {
+    const idx = Number(target.dataset.idx);
+    const cur = getStudySubjects(appState).map((s) => ({ id: s.id, name: s.name, icon: s.icon }));
+    if (cur[idx]) {
+      cur[idx].icon = target.value;
+      appState.settings.customSubjects = cur;
+      saveAndRender();
+    }
+  } else if (target.dataset.action === 'sub-name-change') {
+    const idx = Number(target.dataset.idx);
+    const cur = getStudySubjects(appState).map((s) => ({ id: s.id, name: s.name, icon: s.icon }));
+    if (cur[idx]) {
+      const val = target.value.trim().slice(0, 12);
+      if (!val) {
+        target.value = cur[idx].name;
+        showToast('科目名稱不能空白喔！');
+        return;
+      }
+      cur[idx].name = val;
+      appState.settings.customSubjects = cur;
+      saveAndRender();
+      showToast(`已將科目改名為「${val}」，全站已同步！`);
+    }
   }
 });
 
