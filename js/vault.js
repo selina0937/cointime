@@ -494,7 +494,7 @@ class MoodVaultController {
 <body>
   <div class="wrap">
     <h1>🔒 ${escHtml(ownerName)} 的心情回憶錄</h1>
-    <div class="sub">範圍：${scopeLabel}｜共 ${entries.length} 篇｜匯出於 ${dateStamp}（由 CoinTime 加密樹洞匯出，可永久保存於 Google Drive）</div>
+    <div class="sub">範圍：${scopeLabel}｜共 ${entries.length} 篇｜匯出於 ${dateStamp}（由 CoinTime 加密樹洞匯出，可永久保存於手機檔案、iCloud 或雲端硬碟）</div>
     ${cards || '<p>目前尚無日記內容。</p>'}
   </div>
 </body>
@@ -502,14 +502,12 @@ class MoodVaultController {
     }
 
     const blob = new Blob([content], { type: mime });
-    // 手機優先呼叫原生分享（可直接選「儲存到 Google 雲端硬碟」）
+    // 手機優先呼叫原生分享（僅傳 files，避免 iOS Safari 把 text 誤存成第二個 .txt 檔）
     if (navigator.canShare && navigator.share) {
       try {
         const file = new File([blob], filename, { type: mime });
         if (navigator.canShare({ files: [file] })) {
           await navigator.share({
-            title: `${ownerName} 的心情回憶錄`,
-            text: '備份到我的 Google 雲端硬碟',
             files: [file]
           });
           return { shared: true, filename, count: entries.length };
@@ -530,7 +528,7 @@ class MoodVaultController {
   }
 
   /**
-   * 下載救援碼純文字檔（方便存進自己的 Google Drive）
+   * 匯出救援碼純文字檔（手機透過系統分享可存至 iCloud 檔案、Google 雲端硬碟或備忘錄）
    */
   async exportRecoveryCodeFile(recoveryCode, hint) {
     const content = [
@@ -540,7 +538,7 @@ class MoodVaultController {
       `你的密碼提示：${hint || '（未填寫）'}`,
       '',
       '【重要提醒】',
-      '1. 請將這份檔案存到你自己的 Google 雲端硬碟（Google Drive）或私密資料夾。',
+      '1. 請將這份檔案存到你自己的安全位置（如 iCloud 檔案、Google 雲端硬碟、上鎖備忘錄或電腦資料夾）。',
       '2. 若未來忘記樹洞密碼，輸入這組救援碼即可無損救回所有歷史心情日記並重設新密碼！',
       '3. 沒有這組救援碼也沒有密碼時，連開發者與家長都無法解密你的舊日記喔。'
     ].join('\n');
@@ -552,7 +550,6 @@ class MoodVaultController {
         const file = new File([blob], filename, { type: 'text/plain;charset=utf-8' });
         if (navigator.canShare({ files: [file] })) {
           await navigator.share({
-            title: 'CoinTime 心情樹洞救援碼',
             files: [file]
           });
           return true;

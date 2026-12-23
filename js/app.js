@@ -136,6 +136,17 @@ function renderPinPadMarkup() {
   `;
 }
 
+function updatePinDotsInPlace() {
+  const box = document.getElementById('pin-dots-box');
+  if (!box) return false;
+  box.setAttribute('aria-label', `已輸入 ${pinPad.buffer.length} / ${PIN_LEN} 碼`);
+  const dots = box.querySelectorAll('.pin-dot');
+  dots.forEach((dot, i) => {
+    dot.classList.toggle('filled', i < pinPad.buffer.length);
+  });
+  return true;
+}
+
 function shakePinDots() {
   const box = document.getElementById('pin-dots-box');
   if (!box) return;
@@ -156,7 +167,7 @@ document.addEventListener('keydown', (e) => {
     e.preventDefault();
     if (pinPad.buffer.length > 0) {
       pinPad.buffer = pinPad.buffer.slice(0, -1);
-      rerenderActivePinScreen();
+      if (!updatePinDotsInPlace()) rerenderActivePinScreen();
     }
   }
 });
@@ -745,7 +756,7 @@ function openCalendarModal() {
   calMonthDateKey = currentDateKey;
   calPreviewDateKey = currentDateKey;
   renderCalendarModal();
-  document.getElementById('modal-root').classList.remove('hidden');
+  showModal({ top: false });
 }
 
 function renderCalendarModal() {
@@ -1169,7 +1180,7 @@ function renderReport(main) {
     <section class="card card-compact setting-row">
       <div class="setting-copy">
         <div class="text-sm font-bold">🔒 加密心情回憶錄</div>
-        <div class="text-xs muted">解鎖查看整月心情月曆、年度像素牆，或匯出備份至 Google Drive</div>
+        <div class="text-xs muted">解鎖查看整月心情月曆、年度像素牆，或匯出備份檔收藏</div>
       </div>
       <button data-action="open-vault" data-tab="year" class="btn btn-subtle text-xs" style="padding:8px 13px">🗝️ 解鎖查看</button>
     </section>
@@ -1714,6 +1725,22 @@ function renderSettings(main) {
   }
 }
 
+let modalOpenAnimTimer = null;
+
+function showModal({ top = false } = {}) {
+  const root = document.getElementById('modal-root');
+  if (!root) return;
+  root.classList.toggle('modal-top', Boolean(top));
+  if (root.classList.contains('hidden')) {
+    root.classList.remove('hidden');
+    root.classList.add('opening');
+    clearTimeout(modalOpenAnimTimer);
+    modalOpenAnimTimer = setTimeout(() => {
+      root.classList.remove('opening');
+    }, 220);
+  }
+}
+
 /* ---------- Modal: Add Coin / Subject Task Menu ---------- */
 function openAddSheet({ bonusHalf = false } = {}) {
   if (bonusHalf) {
@@ -1723,7 +1750,7 @@ function openAddSheet({ bonusHalf = false } = {}) {
     sheetCoins = 0.5;
   }
   renderAddSheet();
-  document.getElementById('modal-root').classList.remove('hidden');
+  showModal({ top: false });
 }
 
 function closeModal() {
@@ -1734,6 +1761,8 @@ function closeModal() {
       moodVault.lock();
     }
     delete root.dataset.modalKind;
+    clearTimeout(modalOpenAnimTimer);
+    root.classList.remove('opening', 'modal-top');
     root.classList.add('hidden');
   }
 }
@@ -1843,7 +1872,7 @@ function openGamifyModal() {
       </div>
     </div>
   `;
-  root.classList.remove('hidden');
+  showModal({ top: false });
 }
 
 /* ---------- Modal: v3.3 Encrypted Mood Vault (6-Digit PIN Pad + 2-Step Recovery + Security Center) ---------- */
@@ -1858,7 +1887,7 @@ function openVaultFlow({ tab = 'write', preselectMood = null } = {}) {
 
   const root = document.getElementById('modal-root');
   root.dataset.modalKind = 'vault';
-  root.classList.remove('hidden');
+  showModal({ top: false });
 
   if (!isVaultConfigured(appState.moodVault)) {
     startVaultPinFlow('setup');
@@ -1900,7 +1929,8 @@ async function handlePinDigitInput(digit) {
   if (!pinPad.active || pinPad.busy || pinPad.step === 'hint') return;
   if (pinPad.buffer.length >= PIN_LEN) return;
   pinPad.buffer += digit;
-  rerenderActivePinScreen();
+  // 只原地更新 6 顆圓點，絕不重繪整個彈窗（徹底消除按鍵時畫面上下抖動！）
+  if (!updatePinDotsInPlace()) rerenderActivePinScreen();
 
   if (pinPad.buffer.length < PIN_LEN) return;
 
@@ -1921,7 +1951,7 @@ async function handlePinDigitInput(digit) {
     } catch {
       pinPad.buffer = '';
       pinPad.busy = false;
-      rerenderActivePinScreen();
+      if (!updatePinDotsInPlace()) rerenderActivePinScreen();
       shakePinDots();
       showToast('❌ 6 碼密碼不正確，可點下方看提示或用救援碼');
     }
@@ -1973,6 +2003,7 @@ function renderVaultPinFlowModal() {
     : `<button type="button" data-action="close-modal" class="pill pill-subtle">關閉</button>`;
 
   if (pinPad.step === 'hint') {
+    showModal({ top: true });
     const defaultHint = isSetup ? '' : appState.moodVault?.hint || '';
     const submitLabel = isSetup
       ? '🔐 建立樹洞並產生救援碼'
@@ -2057,6 +2088,7 @@ function renderVaultPinFlowModal() {
     return;
   }
 
+  showModal({ top: false });
   const stepPrompt =
     pinPad.step === 'enter'
       ? isSetup
@@ -2096,6 +2128,7 @@ function renderVaultPinFlowModal() {
 
 function renderVaultRecoveryReceipt(recoveryCode, hint, { isNewSetup = false } = {}) {
   const root = document.getElementById('modal-root');
+  showModal({ top: false });
   const scope = getAccountScope();
   const showBioOffer = isNewSetup && vaultBioSupported && !moodVault.hasBiometricEnabled(scope);
 
@@ -2110,11 +2143,11 @@ function renderVaultRecoveryReceipt(recoveryCode, hint, { isNewSetup = false } =
         <div class="text-xs muted">密碼提示：${esc(hint || '（未填寫）')}</div>
       </div>
       <p class="text-xs muted" style="margin:0; line-height:1.65">
-        建議點下方把這組救援碼存到你自己的 <strong>Google 雲端硬碟（Google Drive）</strong> 或截圖收藏；未來忘記 6 碼密碼時，用這組救援碼就能無損救回所有舊日記！
+        建議立刻點下方<strong>複製貼進自己的上鎖備忘錄</strong>，或點「儲存／分享檔案」存至 <strong>iCloud 檔案、Google 雲端硬碟</strong> 或截圖收藏；未來忘記 6 碼密碼時，用這組救援碼就能無損救回所有舊日記！
       </p>
       <div class="row-wrap" style="gap:8px">
-        <button id="btn-download-recovery" class="btn btn-subtle text-sm" style="flex:1">📥 存救援碼到 Google Drive</button>
-        <button id="btn-copy-recovery" class="btn btn-outline text-sm">📋 複製</button>
+        <button id="btn-copy-recovery" class="btn btn-subtle text-sm" style="flex:1">📋 一鍵複製救援碼</button>
+        <button id="btn-download-recovery" class="btn btn-outline text-sm">📥 儲存／分享檔 (.txt)</button>
       </div>
       ${
         showBioOffer
@@ -2132,8 +2165,10 @@ function renderVaultRecoveryReceipt(recoveryCode, hint, { isNewSetup = false } =
   `;
 
   document.getElementById('btn-download-recovery').onclick = async () => {
-    await moodVault.exportRecoveryCodeFile(recoveryCode, hint);
-    showToast('📥 已準備救援碼檔案，存到自己的 Google Drive 最安心！');
+    const saved = await moodVault.exportRecoveryCodeFile(recoveryCode, hint);
+    if (saved) {
+      showToast('📥 已送出救援碼備份檔，請確認已存至你的檔案／雲端或備忘錄！');
+    }
   };
   document.getElementById('btn-copy-recovery').onclick = async () => {
     try {
@@ -2165,6 +2200,7 @@ function renderVaultRecoveryReceipt(recoveryCode, hint, { isNewSetup = false } =
 
 function renderVaultLockModal() {
   const root = document.getElementById('modal-root');
+  showModal({ top: false });
   const scope = getAccountScope();
   const hasBio = vaultBioSupported && moodVault.hasBiometricEnabled(scope);
   const hint = appState.moodVault?.hint || '';
@@ -2199,12 +2235,6 @@ function renderVaultLockModal() {
         <button id="btn-show-hint" class="text-xs font-semibold" style="color:var(--study)">💡 看密碼提示</button>
         <button id="btn-open-forgot" class="text-xs muted" style="text-decoration:underline">忘記密碼？用救援碼或重置</button>
       </div>
-
-      <div style="text-align:center">
-        <button id="btn-legacy-password-mode" class="text-xs muted" style="text-decoration:underline; opacity:0.8">
-          之前設定的是舊版英數密碼？點此切換解鎖
-        </button>
-      </div>
     </div>
   `;
 
@@ -2234,47 +2264,11 @@ function renderVaultLockModal() {
     clearPinPadState();
     renderVaultForgotModal();
   };
-  document.getElementById('btn-legacy-password-mode').onclick = () => {
-    clearPinPadState();
-    renderVaultLegacyUnlockModal();
-  };
-}
-
-function renderVaultLegacyUnlockModal() {
-  const root = document.getElementById('modal-root');
-  root.innerHTML = `
-    <form id="vault-legacy-unlock-form" class="sheet" data-stop-close="1" autocomplete="off">
-      <div class="row" style="padding-bottom:8px; border-bottom:1px solid var(--border)">
-        <div class="text-base font-bold">🔑 舊版英數密碼解鎖</div>
-        <button type="button" id="btn-back-pinpad" class="pill pill-subtle">回 6 碼鍵盤</button>
-      </div>
-      <div class="text-xs muted">若你之前設定的是非 6 位數字（如英數或系統生成密碼），可在此解鎖後至「⚙️ 安全」一鍵改換成 6 位數字鎖！</div>
-      <input id="vault-legacy-pin-input" class="input" type="text" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" placeholder="輸入原本的舊版密碼" required />
-      <button type="submit" class="btn btn-primary">🗝️ 解鎖並進入</button>
-    </form>
-  `;
-
-  document.getElementById('btn-back-pinpad').onclick = () => startVaultPinFlow('unlock');
-  document.getElementById('vault-legacy-unlock-form').onsubmit = async (e) => {
-    e.preventDefault();
-    const raw = document.getElementById('vault-legacy-pin-input').value.trim();
-    try {
-      await moodVault.unlockWithPin(appState.moodVault, raw);
-      if (vaultPendingMoodAfterUnlock) vaultSelectedMood = vaultPendingMoodAfterUnlock;
-      else {
-        const ex = moodVault.getDecryptedEntry(vaultWriteDateKey);
-        vaultSelectedMood = ex?.mood || 'calm';
-      }
-      renderVaultUnlockedModal();
-      showToast('🔓 解鎖成功！可至「⚙️ 安全」換成 6 碼數字鎖');
-    } catch {
-      showToast('❌ 舊版密碼不正確，請確認或改用救援碼');
-    }
-  };
 }
 
 function renderVaultForgotModal() {
   const root = document.getElementById('modal-root');
+  showModal({ top: true });
   const hint = appState.moodVault?.hint || '（未設定提示）';
   const entryCount = Object.keys(appState.moodVault?.entries || {}).length;
 
@@ -2369,6 +2363,7 @@ function renderVaultForgotModal() {
 
 function renderVaultUnlockedModal() {
   const root = document.getElementById('modal-root');
+  showModal({ top: false });
   const allEntries = moodVault.getAllDecryptedEntries();
   const totalCount = Object.keys(allEntries).length;
   let tabContentHtml = '';
@@ -2516,8 +2511,8 @@ function renderVaultUnlockedModal() {
     tabContentHtml = `
       <div class="stack" style="gap:12px">
         <div class="card-compact stack" style="background:var(--bg); border:1px solid var(--border); gap:8px">
-          <div class="text-sm font-bold">📤 匯出回憶錄備份到 Google Drive</div>
-          <div class="text-xs muted">匯出成排版精美的電子回憶錄（未來 20 年都能直接點開看）。手機會直接跳出分享選單，點「儲存到 Google 雲端硬碟」即可！</div>
+          <div class="text-sm font-bold">📤 匯出／分享心情回憶錄</div>
+          <div class="text-xs muted">匯出成排版精美的單一電子回憶錄（未來 20 年都能直接點開看）。手機會開啟系統分享選單，可自由存到 iCloud 檔案、Google 雲端硬碟或備忘錄（電腦會直接下載）。</div>
           <div class="row-wrap" style="gap:8px">
             <button data-action="vault-export" data-format="html" data-scope="all" class="btn btn-primary text-xs" style="flex:1">📖 匯出精美回憶錄 (.html)</button>
             <button data-action="vault-export" data-format="txt" data-scope="all" class="btn btn-subtle text-xs">📄 純文字 (.txt)</button>
@@ -2839,7 +2834,7 @@ function openSubjectManagerModal() {
   const root = document.getElementById('modal-root');
   delete root.dataset.modalKind;
   renderSubjectManagerModal();
-  root.classList.remove('hidden');
+  showModal({ top: true });
 }
 
 function renderSubjectManagerModal() {
@@ -2971,7 +2966,7 @@ function openAddExamModal() {
       <button type="submit" class="btn btn-primary">建立考試雷達</button>
     </form>
   `;
-  root.classList.remove('hidden');
+  showModal({ top: false });
 
   document.getElementById('add-exam-form').onsubmit = (e) => {
     e.preventDefault();
@@ -3028,7 +3023,7 @@ function openReflectionModal(examId) {
       <button type="submit" class="btn btn-primary">儲存檢討心得</button>
     </form>
   `;
-  root.classList.remove('hidden');
+  showModal({ top: true });
 
   document.getElementById('reflection-form').onsubmit = (e) => {
     e.preventDefault();
@@ -3063,7 +3058,7 @@ function openUnitConfigModal(examId, sIdx) {
       <button type="submit" class="btn btn-primary">儲存設定</button>
     </form>
   `;
-  root.classList.remove('hidden');
+  showModal({ top: true });
 
   document.getElementById('unit-config-form').onsubmit = (e) => {
     e.preventDefault();
@@ -3103,7 +3098,7 @@ function openAddVacationModal() {
       <button type="submit" class="btn btn-primary">儲存假期區間</button>
     </form>
   `;
-  root.classList.remove('hidden');
+  showModal({ top: true });
 
   document.getElementById('add-vacation-form').onsubmit = (e) => {
     e.preventDefault();
@@ -3150,7 +3145,7 @@ function openAddRewardModal() {
       <button type="submit" class="btn btn-primary">加入心願商店</button>
     </form>
   `;
-  root.classList.remove('hidden');
+  showModal({ top: true });
 
   document.getElementById('add-reward-form').onsubmit = (e) => {
     e.preventDefault();
@@ -3445,14 +3440,14 @@ document.addEventListener('click', async (e) => {
     case 'pin-back':
       if (pinPad.active && !pinPad.busy && pinPad.buffer.length > 0) {
         pinPad.buffer = pinPad.buffer.slice(0, -1);
-        rerenderActivePinScreen();
+        if (!updatePinDotsInPlace()) rerenderActivePinScreen();
       }
       break;
 
     case 'pin-clear':
       if (pinPad.active && !pinPad.busy) {
         pinPad.buffer = '';
-        rerenderActivePinScreen();
+        if (!updatePinDotsInPlace()) rerenderActivePinScreen();
       }
       break;
 
@@ -3466,7 +3461,7 @@ document.addEventListener('click', async (e) => {
         const newCode = await moodVault.regenerateRecoveryCode(appState.moodVault);
         storage.saveState(appState, { immediate: true });
         renderVaultRecoveryReceipt(newCode, appState.moodVault?.hint || '', { isNewSetup: false });
-        showToast('🛟 已產生全新救援碼！記得存到自己的 Google Drive');
+        showToast('🛟 已產生全新救援碼！記得複製或儲存到安全的地方');
       } catch (err) {
         showToast('產生失敗：' + (err?.message || '請重試'));
       }
@@ -3534,7 +3529,7 @@ document.addEventListener('click', async (e) => {
           ownerName: formatDisplayName(appState.settings, cloudUser)
         });
         if (!res.cancelled) {
-          showToast(`📤 已匯出 ${res.count} 篇回憶錄！可存入 Google Drive 永久保存`);
+          showToast(`📤 已送出 ${res.count} 篇回憶錄備份檔，請確認已完成儲存！`);
         }
       } catch (err) {
         showToast('匯出失敗：' + (err?.message || '請重試'));
