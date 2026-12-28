@@ -1341,6 +1341,33 @@ button {
   border-color: transparent;
 }
 
+.quality-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  background-color: var(--bg);
+  border: 1px solid var(--border);
+  color: var(--muted);
+  touch-action: manipulation;
+  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+}
+
+.quality-pill.active-clear {
+  background-color: color-mix(in srgb, var(--rest) 18%, var(--bg));
+  border-color: var(--rest);
+  color: var(--rest);
+}
+
+.quality-pill.active-stuck {
+  background-color: color-mix(in srgb, var(--study) 18%, var(--bg));
+  border-color: var(--study);
+  color: var(--study);
+}
+
 @keyframes pinShake {
   0%, 100% { transform: translateX(0); }
   20% { transform: translateX(-8px); }

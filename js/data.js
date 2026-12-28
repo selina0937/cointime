@@ -556,36 +556,128 @@ export function isExamArchived(exam, todayKey = formatDateKey()) {
 }
 
 /**
- * 假日／週末「文理交替＋穿插玩樂」防疲乏套餐洗牌產生器
+ * 找出過去 1~3 天標記為「🌀 卡關」且尚未略過的學習任務（供隔天溫柔提醒補洞）
  */
-export function generateInterleavedCombo(totalFreeCoins = 8, includeCram = true, state = null) {
+export function findRecentStuckTasks(state, currentDateKey = formatDateKey(), lookbackDays = 3) {
+  const results = [];
+  for (let d = 1; d <= lookbackDays; d++) {
+    const key = shiftDateKey(currentDateKey, -d);
+    const day = state?.days?.[key];
+    if (!day || !Array.isArray(day.tasks)) continue;
+    day.tasks.forEach((t) => {
+      if (t.type === 'study' && t.done && t.quality === 'stuck' && !t.stuckDismissed) {
+        const sub = getSubjectById(t.subjectId, state);
+        results.push({
+          dateKey: key,
+          taskId: t.id,
+          subjectId: t.subjectId,
+          subjectIcon: sub.icon,
+          subjectName: t.subjectNameSnapshot && sub.id === 'other' ? t.subjectNameSnapshot : sub.name,
+          title: t.title
+        });
+      }
+    });
+  }
+  return results.slice(0, 3);
+}
+
+/**
+ * v4.0 智慧「✨ 幫我安排今天」：
+ * 自動綜合考量 1) 近期考試最落後的科目、2) 過去 7 天較冷落的科目、
+ * 3) 昨天標記「🌀 卡關」的補洞項目，並自動文理交替＋穿插玩樂充電金幣。
+ */
+export function generateSmartDayPlan(state, dateKey = formatDateKey(), totalFreeCoins = 8, includeCram = true) {
   const userSubjects = getStudySubjects(state);
-  const analyticalIds = userSubjects
-    .filter((s) => ['math', 'science'].includes(s.id) || /數|理|化|生|地科|物|程式/.test(s.name))
-    .map((s) => s.id);
-  const verbalIds = userSubjects.filter((s) => !analyticalIds.includes(s.id)).map((s) => s.id);
   const allIds = userSubjects.map((s) => s.id);
-  const groupA = analyticalIds.length ? analyticalIds : allIds;
-  const groupB = verbalIds.length ? verbalIds : allIds;
-  const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
-  const pickCard = (subId) => {
+  const isAnalytical = (s) => ['math', 'science'].includes(s.id) || /數|理|化|生|地科|物|程式/.test(s.name);
+
+  // 1. 掃描未來 21 天內進行中考試的科目缺口
+  const examDeficits = {};
+  let urgentExamName = '';
+  const activeExams = (state?.exams || [])
+    .filter((ex) => !isExamArchived(ex, dateKey) && !ex.collapsed)
+    .map((ex) => ({ ex, daysLeft: daysBetween(dateKey, ex.date) }))
+    .filter((x) => x.daysLeft >= 0 && x.daysLeft <= 21)
+    .sort((a, b) => a.daysLeft - b.daysLeft);
+
+  if (activeExams.length > 0) {
+    const nearest = activeExams[0].ex;
+    urgentExamName = nearest.name;
+    const doneCoins = computeExamSubjectCoins(state, nearest);
+    (nearest.subjects || []).forEach((s) => {
+      const gap = Math.max(0, (Number(s.target) || 0) - (doneCoins[s.subjectId] || 0));
+      if (gap > 0) examDeficits[s.subjectId] = gap;
+    });
+  }
+
+  // 2. 掃描過去 7 天各科投入量，找出較少碰的科目
+  const recentCoins = {};
+  allIds.forEach((id) => {
+    recentCoins[id] = 0;
+  });
+  for (let d = 1; d <= 7; d++) {
+    const day = state?.days?.[shiftDateKey(dateKey, -d)];
+    (day?.tasks || []).forEach((t) => {
+      if (t.type === 'study' && t.done && recentCoins[t.subjectId] !== undefined) {
+        recentCoins[t.subjectId] += Number(t.coins) || 0;
+      }
+    });
+  }
+
+  // 3. 排序優先清單：先考前缺口大 → 再近 7 天投入少 → 略加隨機變化
+  const ranked = [...userSubjects].sort((a, b) => {
+    const gapDiff = (examDeficits[b.id] || 0) - (examDeficits[a.id] || 0);
+    if (Math.abs(gapDiff) >= 0.5) return gapDiff;
+    const recentDiff = (recentCoins[a.id] || 0) - (recentCoins[b.id] || 0);
+    if (Math.abs(recentDiff) >= 0.5) return recentDiff;
+    return Math.random() - 0.5;
+  });
+
+  const analyticalQueue = ranked.filter(isAnalytical);
+  const verbalQueue = ranked.filter((s) => !isAnalytical(s));
+  const pickCard = (subId, preferWarmup = false) => {
     const sub = getSubjectById(subId, state);
-    const card = sub.cards[Math.floor(Math.random() * sub.cards.length)];
+    const pool = preferWarmup ? sub.cards.filter((c) => c.coins <= 0.5) : sub.cards;
+    const src = pool.length ? pool : sub.cards;
+    const card = src[Math.floor(Math.random() * src.length)];
     return { sub, card };
   };
 
   const targetStudyCount = totalFreeCoins >= 10 ? 5 : totalFreeCoins >= 7 ? 4 : 3;
   const tasks = [];
+  const pickedNames = [];
   let used = 0;
 
-  if (includeCram && Math.random() > 0.35) {
+  // 若昨天有標記「🌀 卡關」，優先排一張 0.5 枚 15 分鐘無痛補洞
+  const stuckList = findRecentStuckTasks(state, dateKey, 2);
+  let hasStuckReview = false;
+  if (stuckList.length > 0 && used + 0.5 <= totalFreeCoins - 1) {
+    const stItem = stuckList[0];
+    tasks.push({
+      id: `t-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      type: 'study',
+      subjectId: stItem.subjectId,
+      subjectNameSnapshot: stItem.subjectName,
+      cramSub: '',
+      title: `🩹 回頭補洞：${stItem.title.replace(/^🩹 回頭補洞：/, '')}`.slice(0, 56),
+      coins: 0.5,
+      done: false,
+      countsExam: stItem.subjectId !== 'cram_hw'
+    });
+    used += 0.5;
+    hasStuckReview = true;
+  }
+
+  // 可選加入 1 張補習班作業（避免佔滿）
+  if (includeCram && totalFreeCoins >= 5 && Math.random() > 0.45) {
     const { sub, card } = pickCard('cram_hw');
     const cramChoices = getCramSubSubjects(state).filter((n) => n !== '綜合');
     tasks.push({
       id: `t-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       type: 'study',
       subjectId: sub.id,
-      cramSub: cramChoices.length ? pick(cramChoices) : '綜合',
+      subjectNameSnapshot: sub.name,
+      cramSub: cramChoices.length ? cramChoices[Math.floor(Math.random() * cramChoices.length)] : '綜合',
       title: card.title,
       coins: card.coins,
       done: false,
@@ -594,22 +686,39 @@ export function generateInterleavedCombo(totalFreeCoins = 8, includeCram = true,
     used += card.coins;
   }
 
-  let turnAnalytical = true;
+  let aIdx = 0;
+  let vIdx = 0;
+  let turnAnalytical =
+    analyticalQueue.length > 0 &&
+    (examDeficits[analyticalQueue[0]?.id] || 0) >= (examDeficits[verbalQueue[0]?.id] || 0);
   let studySteps = tasks.length;
 
   while (studySteps < targetStudyCount && used < totalFreeCoins - 1.5) {
-    const subId = turnAnalytical ? pick(groupA) : pick(groupB);
-    const { sub, card } = pickCard(subId, state);
+    let chosen = null;
+    if (turnAnalytical && analyticalQueue.length) {
+      chosen = analyticalQueue[aIdx % analyticalQueue.length];
+      aIdx++;
+    } else if (!turnAnalytical && verbalQueue.length) {
+      chosen = verbalQueue[vIdx % verbalQueue.length];
+      vIdx++;
+    } else {
+      chosen = ranked[(aIdx + vIdx) % ranked.length];
+      aIdx++;
+    }
+    const preferWarmup = studySteps === 0;
+    const { sub, card } = pickCard(chosen.id, preferWarmup);
     tasks.push({
       id: `t-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       type: 'study',
       subjectId: sub.id,
+      subjectNameSnapshot: sub.name,
       cramSub: '',
       title: card.title,
       coins: card.coins,
       done: false,
       countsExam: true
     });
+    if (!pickedNames.includes(sub.name)) pickedNames.push(sub.name);
     used += card.coins;
     studySteps++;
     turnAnalytical = !turnAnalytical;
@@ -643,7 +752,26 @@ export function generateInterleavedCombo(totalFreeCoins = 8, includeCram = true,
     });
   }
 
-  return tasks;
+  const reasonParts = [];
+  if (urgentExamName && Object.keys(examDeficits).length) {
+    reasonParts.push(`優先補強「${urgentExamName}」落後科（${pickedNames.slice(0, 2).join('、')}）`);
+  } else if (pickedNames.length) {
+    reasonParts.push(`文理交替安排（${pickedNames.slice(0, 3).join('、')}）`);
+  }
+  if (hasStuckReview) reasonParts.push('加入 15 分鐘卡關補洞');
+  reasonParts.push('穿插玩樂充電');
+
+  return {
+    tasks,
+    summaryReason: reasonParts.join('＋')
+  };
+}
+
+/**
+ * 假日／週末「文理交替＋穿插玩樂」防疲乏套餐洗牌產生器（保留相容介面）
+ */
+export function generateInterleavedCombo(totalFreeCoins = 8, includeCram = true, state = null) {
+  return generateSmartDayPlan(state, formatDateKey(), totalFreeCoins, includeCram).tasks;
 }
 
 /**
@@ -712,6 +840,9 @@ export function computePeriodReport(state, period = 'week', anchorDateKey = form
   let warmupDone = 0;
   let chillDaysCount = 0;
   let activeStudyDays = 0;
+  let qualityClearCount = 0;
+  let qualityStuckCount = 0;
+  const plannedUndoneBySub = {};
 
   const yearMonthBuckets = Array.from({ length: 12 }, (_, m) => ({
     label: `${m + 1}月`,
@@ -738,12 +869,17 @@ export function computePeriodReport(state, period = 'week', anchorDateKey = form
 
     if (day && Array.isArray(day.tasks)) {
       day.tasks.forEach((t) => {
+        if (!t.done && t.type === 'study' && t.subjectId && !['cram_hw', 'school_hw'].includes(t.subjectId)) {
+          plannedUndoneBySub[t.subjectId] = (plannedUndoneBySub[t.subjectId] || 0) + 1;
+        }
         if (!t.done && t.type !== 'hole') return;
         const c = Number(t.coins) || 0;
         if (totals[t.type] !== undefined) totals[t.type] = +(totals[t.type] + c).toFixed(1);
         if (t.type === 'study') {
           dayStudy = +(dayStudy + c).toFixed(1);
           if (c === 0.5) warmupDone++;
+          if (t.quality === 'clear') qualityClearCount++;
+          else if (t.quality === 'stuck') qualityStuckCount++;
           if (t.subjectId === 'cram_hw') {
             studyBreakdown.cram = +(studyBreakdown.cram + c).toFixed(1);
             const subLabel = t.cramSub || '未分類';
@@ -796,26 +932,91 @@ export function computePeriodReport(state, period = 'week', anchorDateKey = form
   const grandTotal = +(totals.study + totals.play + totals.rest + totals.hole).toFixed(1);
   const periodWord = period === 'week' ? '這週' : period === 'month' ? '這個月' : '這一年';
 
-  let insight = `${periodWord}還沒有完成紀錄！試著在今日分頁投入 1 張 0.5 枚（15 分鐘）暖身任務，再配 1 枚玩樂金幣，體驗掌控時間的節奏。`;
-  if (grandTotal > 0) {
-    const parts = [];
-    if (totals.study > 0 && totals.play > 0) {
-      parts.push(`${periodWord}你拿下了 ${totals.study} 枚學習金幣（共 ${activeStudyDays} 天有推進），同時痛快享受了 ${totals.play} 枚玩樂金幣，勞逸平衡做得很好！`);
-    } else if (totals.study > 0) {
-      parts.push(`${periodWord}累積了 ${totals.study} 枚學習金幣！別忘了也可以幫自己排幾枚 🔵 玩樂金幣，適度放鬆效率更高喔。`);
-    } else {
-      parts.push(`${periodWord}主要在休息與玩樂充電，想開工時點 0.5 枚暖身卡最無痛！`);
+  // v4.0 本機智慧教練觀察（完全本機運算，零 API 零外洩，口氣友善不說教）
+  let prevStudy = 0;
+  if (period === 'week') {
+    const prevMonday = shiftDateKey(getMondayOfWeek(anchorDateKey), -7);
+    for (let i = 0; i < 7; i++) {
+      const pDay = state.days?.[shiftDateKey(prevMonday, i)];
+      (pDay?.tasks || []).forEach((t) => {
+        if (t.type === 'study' && t.done) prevStudy = +(prevStudy + (Number(t.coins) || 0)).toFixed(1);
+      });
     }
+  } else if (period === 'month') {
+    const prevM = parseDateKey(shiftMonthKey(anchorDateKey, -1));
+    const pCells = getMonthCalendarCells(prevM.getFullYear(), prevM.getMonth()).filter(Boolean);
+    pCells.forEach((pk) => {
+      const pDay = state.days?.[pk];
+      (pDay?.tasks || []).forEach((t) => {
+        if (t.type === 'study' && t.done) prevStudy = +(prevStudy + (Number(t.coins) || 0)).toFixed(1);
+      });
+    });
+  }
+
+  const coachTips = [];
+  if (grandTotal === 0) {
+    coachTips.push(`${periodWord}還沒有完成紀錄！試著在今日點「✨ 幫我安排今天」或排 1 張 0.5 枚（15 分鐘）暖身任務，再配 1 枚玩樂金幣最無痛。`);
+  } else {
+    if (totals.study > 0 && totals.play > 0) {
+      coachTips.push(`${periodWord}你拿下了 ${totals.study} 枚學習金幣（共 ${activeStudyDays} 天有推進），同時享受了 ${totals.play} 枚玩樂金幣，勞逸平衡做得很好！`);
+    } else if (totals.study > 0) {
+      coachTips.push(`${periodWord}累積了 ${totals.study} 枚學習金幣！別忘了幫自己排幾枚 🔵 玩樂金幣，適當放鬆大腦吸收更快喔。`);
+    } else {
+      coachTips.push(`${periodWord}主要在休息與玩樂充電，準備開工時從 0.5 枚暖身卡開始最順手！`);
+    }
+
+    if ((period === 'week' || period === 'month') && prevStudy > 0 && totals.study > 0) {
+      const diffPct = Math.round(((totals.study - prevStudy) / prevStudy) * 100);
+      const prevWord = period === 'week' ? '上週' : '上個月';
+      if (diffPct >= 15) {
+        coachTips.push(`📈 學習投入比${prevWord}提升了 ${diffPct}%（${prevStudy} → ${totals.study} 枚），節奏越抓越穩！`);
+      } else if (diffPct <= -25) {
+        coachTips.push(`🌿 學習投入比${prevWord}少了約 ${Math.abs(diffPct)}%，這期比較忙或累的話很正常，改用 15 分鐘暖身卡維持手感就很棒。`);
+      }
+    }
+
+    const stalledEntry = Object.entries(plannedUndoneBySub).find(([, cnt]) => cnt >= 3);
+    if (stalledEntry) {
+      const stalledSub = getSubjectById(stalledEntry[0], state);
+      coachTips.push(`🧩 「${stalledSub.icon} ${stalledSub.name}」近期有 ${stalledEntry[1]} 張未完成，建議下次先換成 0.5 枚（15 分鐘）最輕的破冰卡降低起手難度。`);
+    }
+
+    const todayKey = formatDateKey();
+    const soonExam = (state.exams || [])
+      .filter((ex) => !isExamArchived(ex, todayKey) && !ex.collapsed)
+      .map((ex) => ({ ex, dLeft: daysBetween(todayKey, ex.date) }))
+      .filter((x) => x.dLeft >= 0 && x.dLeft <= 14)
+      .sort((a, b) => a.dLeft - b.dLeft)[0];
+
+    if (soonExam) {
+      const doneMap = computeExamSubjectCoins(state, soonExam.ex);
+      const lagging = (soonExam.ex.subjects || [])
+        .map((s) => ({
+          id: s.subjectId,
+          gap: Math.max(0, (Number(s.target) || 0) - (doneMap[s.subjectId] || 0))
+        }))
+        .filter((s) => s.gap > 0)
+        .sort((a, b) => b.gap - a.gap)[0];
+      if (lagging) {
+        const lSub = getSubjectById(lagging.id, state);
+        coachTips.push(`🎯 「${soonExam.ex.name}」倒數 ${soonExam.dLeft} 天，「${lSub.icon} ${lSub.name}」還差 ${lagging.gap} 枚，接下來可優先排進每日計畫。`);
+      }
+    }
+
     if (warmupDone >= 2) {
-      parts.push(`靠「15 分鐘暖身」成功啟動了 ${warmupDone} 次，打破拖延超讚！`);
+      coachTips.push(`🔥 靠「15 分鐘暖身」成功啟動了 ${warmupDone} 次，打破拖延超讚！`);
+    }
+    if (qualityStuckCount > 0) {
+      coachTips.push(`🩹 本期你誠實標記了 ${qualityStuckCount} 次「🌀 卡關」，這代表你真的有在確認自己有沒有懂！`);
     }
     if (studyBreakdown.cram > studyBreakdown.self_study && studyBreakdown.cram >= 2) {
-      parts.push(`補習班作業佔了較多金幣，快段考時記得幫學校科目留一點空位喔。`);
+      coachTips.push(`🏫 補習班作業佔了較多金幣，靠近段考時記得幫學校科目留一點空位喔。`);
     } else if (totals.hole >= 2) {
-      parts.push(`誠實記下了 ${totals.hole} 枚黑洞時間非常棒——看見它就是贏過它的一半！`);
+      coachTips.push(`⚫ 誠實記下了 ${totals.hole} 枚黑洞時間非常棒——看見它就是贏過它的一半！`);
     }
-    insight = parts.join(' ');
   }
+
+  const insight = coachTips.join(' ');
 
   return {
     period,
@@ -828,6 +1029,10 @@ export function computePeriodReport(state, period = 'week', anchorDateKey = form
     warmupDone,
     chillDaysCount,
     activeStudyDays,
+    qualityClearCount,
+    qualityStuckCount,
+    prevStudy,
+    coachTips,
     chartBuckets,
     monthCells,
     dayMapForMonth,

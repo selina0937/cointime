@@ -11,7 +11,8 @@
  * 4. 支援同裝置 WebAuthn（Face ID / Touch ID / 指紋）快速解鎖，以及自動上鎖與精美回憶錄匯出。
  */
 
-const ITERATIONS = 120000;
+const LEGACY_ITERATIONS = 120000;
+const ITERATIONS = 310000;
 const BIO_STORE_PREFIX = 'cointime_vault_bio_v1_';
 const RECOVERY_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // 排除易混淆字元 0/O/1/I
 
@@ -61,7 +62,7 @@ export function generateRecoveryCode() {
   return `COIN-${groups.join('-')}`;
 }
 
-async function deriveWrappingKey(secret, saltBytes) {
+async function deriveWrappingKey(secret, saltBytes, iterations = ITERATIONS) {
   const enc = new TextEncoder();
   const baseKey = await crypto.subtle.importKey(
     'raw',
@@ -74,7 +75,7 @@ async function deriveWrappingKey(secret, saltBytes) {
     {
       name: 'PBKDF2',
       salt: saltBytes,
-      iterations: ITERATIONS,
+      iterations,
       hash: 'SHA-256'
     },
     baseKey,
@@ -84,15 +85,16 @@ async function deriveWrappingKey(secret, saltBytes) {
   );
 }
 
-async function wrapMasterKey(rawMasterBytes, secret) {
+async function wrapMasterKey(rawMasterBytes, secret, iterations = ITERATIONS) {
   const salt = randomBytes(16);
   const iv = randomBytes(12);
-  const wrapKey = await deriveWrappingKey(secret, salt);
+  const wrapKey = await deriveWrappingKey(secret, salt, iterations);
   const ct = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, wrapKey, rawMasterBytes);
   return {
     salt: toBase64(salt),
     iv: toBase64(iv),
-    ct: toBase64(ct)
+    ct: toBase64(ct),
+    iter: iterations
   };
 }
 
@@ -103,7 +105,9 @@ async function unwrapMasterKey(wrappedObj, secret) {
   const salt = fromBase64(wrappedObj.salt);
   const iv = fromBase64(wrappedObj.iv);
   const ct = fromBase64(wrappedObj.ct);
-  const wrapKey = await deriveWrappingKey(secret, salt);
+  // 向下完全相容舊版 120,000 次迭代密文，新版與改密碼後自動套用 310,000 次
+  const iterations = Number(wrappedObj.iter) || LEGACY_ITERATIONS;
+  const wrapKey = await deriveWrappingKey(secret, salt, iterations);
   const plainBuf = await crypto.subtle.decrypt({ name: 'AES-GCM', iv }, wrapKey, ct);
   return new Uint8Array(plainBuf);
 }
@@ -318,6 +322,43 @@ class MoodVaultController {
 
   getAllDecryptedEntries() {
     return this.decryptedCache;
+  }
+
+  /**
+   * 僅在樹洞已解鎖狀態下，於本機記憶體計算「私密情緒 × 學習節奏小觀察」
+   * （絕不上傳、不外流至樹洞以外頁面、也不對情緒評分）
+   */
+  getPrivateRhythmInsight() {
+    if (!this.isUnlocked()) return '';
+    const entries = Object.entries(this.decryptedCache).sort(([a], [b]) => b.localeCompare(a));
+    if (entries.length < 2) {
+      return '多留幾筆心情印記後，這裡只會對你顯示專屬的「情緒 × 勞逸節奏」觀察（完全本機計算，外人看不到）。';
+    }
+    const recent5 = entries.slice(0, 5).map(([, e]) => e);
+    const lowMoods = ['tired', 'annoyed', 'down'];
+    const recentLowCount = recent5.filter((e) => lowMoods.includes(e.mood)).length;
+    if (recentLowCount >= 3) {
+      return `🫂 最近 ${recent5.length} 筆心情裡有 ${recentLowCount} 次覺得累、煩躁或低落——辛苦了！這週末記得幫自己開一天「🌴 放飛日」或多排幾枚 🟢 休息金幣充充電。`;
+    }
+
+    const firedDays = entries.filter(([, e]) => e.mood === 'fired');
+    if (firedDays.length >= 2) {
+      const avgPlay = +(
+        firedDays.reduce((s, [, e]) => s + (Number(e.playCoins) || 0), 0) / firedDays.length
+      ).toFixed(1);
+      if (avgPlay >= 0.5) {
+        return `✨ 小發現：你寫下「🔥 有幹勁」的日子，平均也安排了 ${avgPlay} 枚玩樂金幣——玩得夠爽真的能讓念書更有勁！`;
+      }
+      return `🔥 你已經記錄了 ${firedDays.length} 次超有幹勁的日子！衝刺之餘也別忘了幫自己排一點玩樂放鬆。`;
+    }
+
+    const topCounts = {};
+    entries.forEach(([, e]) => {
+      topCounts[e.mood] = (topCounts[e.mood] || 0) + 1;
+    });
+    const topMoodId = Object.entries(topCounts).sort((a, b) => b[1] - a[1])[0]?.[0];
+    const m = getMoodMeta(topMoodId);
+    return `🌱 目前共收藏 ${entries.length} 篇秘密心情，最常出現的狀態是「${m.icon} ${m.label}」。不管好心情或壞心情，留給未來的自己都是很珍貴的紀錄。`;
   }
 
   async _decryptAllEntries(entriesMap) {

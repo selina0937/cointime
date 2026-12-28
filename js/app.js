@@ -29,12 +29,21 @@ import {
   formatDisplayName,
   getActiveTodayExams,
   isExamArchived,
+  findRecentStuckTasks,
+  generateSmartDayPlan,
   generateInterleavedCombo,
   computeStreak,
   computePeriodReport,
   computeExamSubjectCoins,
   computeRewardBalance
 } from './data.js';
+import {
+  APP_VERSION,
+  APP_RELEASE_DATE,
+  FEEDBACK_FORM_URL,
+  COPYRIGHT_TEXT,
+  RELEASE_NOTES
+} from './config.js';
 import {
   preloadTaiwanHolidays,
   loadTaiwanHolidaysForYear,
@@ -623,6 +632,9 @@ function renderToday(main) {
     </section>
   `;
 
+  const studyTasks = day.tasks.filter((t) => t.type === 'study');
+  const allStudyDoneToday = studyTasks.length > 0 && studyTasks.every((t) => t.done);
+
   const tasksHtml = day.tasks.length
     ? day.tasks
         .map((t) => {
@@ -655,7 +667,23 @@ function renderToday(main) {
                 ${
                   t.done
                     ? `
-                      <span class="muted text-xs">已完成入袋 ✨</span>
+                      <div class="row-wrap" style="gap:6px">
+                        <span class="muted text-xs">已完成入袋 ✨</span>
+                        ${
+                          t.type === 'study'
+                            ? `
+                              <button data-action="set-task-quality" data-id="${esc(t.id)}" data-q="clear"
+                                class="quality-pill ${t.quality === 'clear' ? 'active-clear' : ''}" title="選填：覺得這段有看懂">
+                                💡 通了
+                              </button>
+                              <button data-action="set-task-quality" data-id="${esc(t.id)}" data-q="stuck"
+                                class="quality-pill ${t.quality === 'stuck' ? 'active-stuck' : ''}" title="選填：隔天悄悄提醒回頭補洞">
+                                🌀 卡關
+                              </button>
+                            `
+                            : ''
+                        }
+                      </div>
                       <button data-action="delete-task" data-id="${esc(t.id)}" class="text-xs muted">刪除</button>
                     `
                     : isPlayLocked
@@ -684,10 +712,10 @@ function renderToday(main) {
     : `
       <div class="empty-box stack" style="align-items:center">
         <div class="font-semibold" style="color:var(--text)">這天還沒排金幣，不用想太複雜！</div>
-        <div class="text-sm">點下方「＋ 投入金幣」挑一張 15 分鐘暖身卡，或直接點「🎲 幫我隨機排一組」。</div>
+        <div class="text-sm">點下方「＋ 投入金幣」挑一張 15 分鐘暖身卡，或讓系統幫你智慧配好今天。</div>
         <div class="row-wrap" style="justify-content:center; margin-top:4px">
           <button data-action="open-add-sheet" class="btn btn-primary text-sm">＋ 投入第一枚金幣</button>
-          <button data-action="shuffle-combo" class="btn btn-subtle text-sm">🎲 幫我隨機排一組</button>
+          <button data-action="shuffle-combo" class="btn btn-subtle text-sm">✨ 幫我安排今天</button>
         </div>
       </div>
     `;
@@ -695,7 +723,7 @@ function renderToday(main) {
   main.innerHTML = `
     ${cloudInviteHtml}
     ${weekStripHtml}
-    ${examBannerHtml}
+    ${style === 'minimal' ? '' : examBannerHtml}
     ${gameBanner}
 
     <!-- Free Coin Wallet -->
@@ -721,13 +749,19 @@ function renderToday(main) {
 
       <div class="coin-grid">${tokenHtmlParts.join('')}</div>
 
+      ${
+        allStudyDoneToday
+          ? `<div class="text-xs font-semibold" style="color:var(--rest); padding:6px 10px; border-radius:10px; background:var(--bg); border:1px solid var(--border)">🎉 今日學習任務都達標了！放心去享受你的 🔵 玩樂或休息時光吧！</div>`
+          : ''
+      }
+
       <div class="row-wrap" style="justify-content:space-between; padding-top:10px; border-top:1px solid var(--border)">
         <span class="text-xs muted">
           未分配：<strong style="color:var(--text)">${remaining} 枚</strong>
           ${studyDone > 0 ? ` • 已賺學習 <strong style="color:var(--study)">${studyDone}</strong> 枚` : ''}
         </span>
         <button data-action="shuffle-combo" class="text-sm font-bold" style="color:var(--play)">
-          🎲 防疲乏交錯洗牌
+          ✨ 幫我安排今天
         </button>
       </div>
     </section>
@@ -746,8 +780,8 @@ function renderToday(main) {
     <!-- Task Cards -->
     <section class="stack">${tasksHtml}</section>
 
-    <!-- Encrypted Mood Vault Quick Entry (Always Locked on Today!) -->
-    ${moodEntryCardHtml}
+    <!-- Encrypted Mood Vault Quick Entry (Hidden in Minimal Mode to keep Today distraction-free!) -->
+    ${style === 'minimal' ? '' : moodEntryCardHtml}
   `;
 }
 
@@ -1094,10 +1128,24 @@ function renderReport(main) {
       </div>
     </section>
 
-    <!-- Coach Card -->
+    <!-- Local Smart Coach Card -->
     <section class="card stack" style="gap:8px">
-      <div class="text-sm font-bold" style="color:var(--study)">✨ 給自己的觀察回饋</div>
-      <p class="text-sm" style="margin:0; line-height:1.65">${esc(report.insight)}</p>
+      <div class="row">
+        <div class="text-sm font-bold" style="color:var(--study)">✨ 本機智慧教練觀察</div>
+        ${
+          report.qualityClearCount + report.qualityStuckCount > 0
+            ? `<div class="row" style="gap:5px">
+                 ${report.qualityClearCount > 0 ? `<span class="tag" style="color:var(--rest)">💡 通了 ${report.qualityClearCount}</span>` : ''}
+                 ${report.qualityStuckCount > 0 ? `<span class="tag" style="color:var(--study)">🌀 卡關 ${report.qualityStuckCount}</span>` : ''}
+               </div>`
+            : ''
+        }
+      </div>
+      <div class="stack" style="gap:6px">
+        ${(report.coachTips || [report.insight])
+          .map((tip) => `<p class="text-sm" style="margin:0; line-height:1.65">${esc(tip)}</p>`)
+          .join('')}
+      </div>
     </section>
 
     <!-- Work-Life Balance -->
@@ -1481,7 +1529,7 @@ function renderSettings(main) {
       <div class="setting-row">
         <div class="setting-copy">
           <div class="text-sm font-bold">介面風格</div>
-          <div class="text-xs muted">極簡無干擾，或開啟升級圖鑑＋成就徽章＋獎勵商店</div>
+          <div class="text-xs muted">「極簡」首頁只留今日金幣與任務（隱藏段位、考試橫幅與樹洞入口，分頁仍可隨時使用）</div>
         </div>
         <div class="segmented">
           <button data-action="set-style" data-style="minimal" class="${s.style === 'minimal' ? 'active' : ''}">✨ 極簡</button>
@@ -1673,6 +1721,28 @@ function renderSettings(main) {
           匯入
           <input type="file" id="import-file-input" accept="application/json" class="hidden" />
         </label>
+      </div>
+    </section>
+
+    <!-- About, Version, Manual, Release Notes, Feedback & Copyright -->
+    <section class="card stack" style="gap:12px">
+      <div class="row">
+        <div>
+          <div class="text-base font-bold">🪙 關於金幣時間（${APP_VERSION}）</div>
+          <div class="text-xs muted">更新日期：${APP_RELEASE_DATE}・安全加密迭代升級至 310,000 次</div>
+        </div>
+        <span class="tag" style="color:var(--study)">${APP_VERSION}</span>
+      </div>
+      <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px">
+        <button data-action="open-manual-modal" class="btn btn-subtle text-xs" style="padding:10px 8px">📖 新手使用手冊</button>
+        <button data-action="open-release-notes-modal" class="btn btn-subtle text-xs" style="padding:10px 8px">📋 版本更新日誌</button>
+        <button data-action="check-app-update" class="btn btn-outline text-xs" style="padding:10px 8px">🔄 檢查最新版本</button>
+        <a href="${FEEDBACK_FORM_URL}" target="_blank" rel="noopener noreferrer" class="btn btn-outline text-xs" style="padding:10px 8px; text-decoration:none">🐞 回報 Bug／許願</a>
+      </div>
+      <div class="divider"></div>
+      <div class="stack" style="gap:3px; text-align:center">
+        <div class="text-xs font-semibold">${COPYRIGHT_TEXT}</div>
+        <div class="text-xs muted">時間管理概念啟發自 34 枚金幣時間管理法・本網頁僅供個人學習規劃使用</div>
       </div>
     </section>
   `;
@@ -2471,6 +2541,8 @@ function renderVaultUnlockedModal() {
       return `<div class="pixel-col"><span class="muted" style="font-size:0.65rem">${m + 1}</span>${dots}</div>`;
     }).join('');
 
+    const privateInsight = moodVault.getPrivateRhythmInsight();
+
     tabContentHtml = `
       <div class="stack" style="gap:10px">
         <div class="row">
@@ -2486,6 +2558,17 @@ function renderVaultUnlockedModal() {
         <div class="card-compact" style="background:var(--bg); border:1px solid var(--border); overflow-x:auto">
           <div class="pixel-grid">${pixelCols}</div>
         </div>
+
+        ${
+          privateInsight
+            ? `
+              <div class="card-compact stack" style="background:var(--bg); border:1px solid var(--border); gap:4px">
+                <div class="text-xs font-bold" style="color:var(--study)">🔮 只有你看得到的節奏觀察（純本機計算・絕不上傳）</div>
+                <p class="text-xs muted" style="margin:0; line-height:1.6">${esc(privateInsight)}</p>
+              </div>
+            `
+            : ''
+        }
 
         <div class="card-compact stack" style="background:var(--bg); border:1px solid var(--border); gap:6px">
           <div class="row">
@@ -2652,7 +2735,28 @@ function renderAddSheet() {
   let bodyHtml = '';
   if (sheetType === 'study') {
     const cramSubs = getCramSubSubjects(appState);
+    const recentStuck = findRecentStuckTasks(appState, currentDateKey, 3);
+    const stuckBannerHtml = recentStuck.length
+      ? `
+        <div class="card-compact stack" style="background:var(--bg); border:1px solid color-mix(in srgb, var(--study) 45%, var(--border)); gap:6px">
+          <div class="text-xs font-bold" style="color:var(--study)">🩹 近期標記卡關，要花 15 分鐘回頭補洞嗎？</div>
+          ${recentStuck
+            .map(
+              (st) => `
+              <div class="row" style="gap:6px">
+                <span class="text-xs" style="min-width:0; flex:1; word-break:break-word">${st.subjectIcon} ${esc(st.subjectName)}：${esc(st.title)}</span>
+                <button data-action="add-stuck-review" data-date="${esc(st.dateKey)}" data-tid="${esc(st.taskId)}" class="pill pill-subtle" style="padding:4px 8px; color:var(--study)">＋0.5枚</button>
+                <button data-action="dismiss-stuck-review" data-date="${esc(st.dateKey)}" data-tid="${esc(st.taskId)}" class="text-xs muted" style="padding:4px">略過</button>
+              </div>
+            `
+            )
+            .join('')}
+        </div>
+      `
+      : '';
+
     bodyHtml = `
+      ${stuckBannerHtml}
       <div class="stack" style="gap:8px">
         <div class="stack" style="gap:5px">
           <div class="text-xs font-semibold muted">日常作業</div>
@@ -3159,6 +3263,103 @@ function openAddRewardModal() {
   };
 }
 
+function openManualModal() {
+  const root = document.getElementById('modal-root');
+  delete root.dataset.modalKind;
+  root.innerHTML = `
+    <div class="sheet" data-stop-close="1">
+      <div class="row" style="padding-bottom:8px; border-bottom:1px solid var(--border)">
+        <div class="text-base font-bold">📖 金幣時間・新手使用手冊</div>
+        <button data-action="close-modal" class="pill pill-subtle">關閉</button>
+      </div>
+
+      <div class="stack" style="gap:10px">
+        <div class="card-compact stack" style="background:var(--bg); border:1px solid var(--border); gap:4px">
+          <div class="text-sm font-bold" style="color:var(--study)">1. 🪙 金幣怎麼玩？（不看幾點幾分，只看金幣）</div>
+          <div class="text-xs muted" style="line-height:1.65">
+            • <strong>1 枚金幣 ＝ 30 分鐘</strong>，<strong>0.5 枚 ＝ 15 分鐘無痛暖身</strong>。<br/>
+            • 放學或放假剩幾小時，就決定今天有幾枚自由金幣；不用死背時刻表，念完就能無罪惡感享受 <strong>🔵 玩樂金幣</strong> 與 <strong>🟢 休息金幣</strong>！<br/>
+            • 如果手機不在身邊，點任務卡上的「<strong>直接打卡 ✓</strong>」也能記下金幣。
+          </div>
+        </div>
+
+        <div class="card-compact stack" style="background:var(--bg); border:1px solid var(--border); gap:4px">
+          <div class="text-sm font-bold" style="color:var(--play)">2. ✨ 看到空白不知道念什麼？</div>
+          <div class="text-xs muted" style="line-height:1.65">
+            • 直接點「<strong>✨ 幫我安排今天</strong>」，系統會自動把你最近考試落後的科目、這週少碰的科目、昨天標記卡關的 15 分鐘補洞，搭配文理交替與玩樂金幣一次排好！<br/>
+            • 排完一樣可以隨手刪改，完全由你自己掌控。
+          </div>
+        </div>
+
+        <div class="card-compact stack" style="background:var(--bg); border:1px solid var(--border); gap:4px">
+          <div class="text-sm font-bold" style="color:var(--rest)">3. 🌴 放飛日盾牌 ＆ 💡 懂了／卡關標記</div>
+          <div class="text-xs muted" style="line-height:1.65">
+            • 週末探視、連假或真的太累時，點左上角「<strong>🌴 放飛</strong>」開啟保護盾——今天不排進度、不計黑洞、連勝紀錄完整保留！<br/>
+            • 完成學習任務後，可隨意點一下「<strong>💡 通了</strong>」或「<strong>🌀 卡關</strong>」（完全選填）；標記卡關的項目隔天會溫柔提醒你花 15 分鐘回頭看。
+          </div>
+        </div>
+
+        <div class="card-compact stack" style="background:var(--bg); border:1px solid var(--border); gap:4px">
+          <div class="text-sm font-bold">4. 🏫 補習班作業 vs 學校段考（科目也能自訂！）</div>
+          <div class="text-xs muted" style="line-height:1.65">
+            • 補習班超前進度預設<strong>不計入學校段考進度條</strong>，避免以為複習完了其實沒念到學校範圍。<br/>
+            • 到「⚙️ 設定 → 編輯科目」可自由改名（如自然 → 理化）或新增科目，全站同步連動；嫌首頁太多資訊也能一鍵切「<strong>✨ 極簡</strong>」模式！
+          </div>
+        </div>
+
+        <div class="card-compact stack" style="background:var(--bg); border:1px solid var(--border); gap:4px">
+          <div class="text-sm font-bold">5. 🔒 秘密心情樹洞（真的只有你看得到）</div>
+          <div class="text-xs muted" style="line-height:1.65">
+            • 每篇心情都在手機本機以 <strong>AES-256 真加密</strong>（PBKDF2 310,000 次迭代）上鎖，連家長與後台都看不懂。<br/>
+            • 設好 6 碼數字鎖後，記得把「<strong>專屬救援碼</strong>」複製到上鎖備忘錄或存進檔案，以後換手機也能永久匯出成電子回憶錄收藏。
+          </div>
+        </div>
+      </div>
+
+      <div class="row" style="padding-top:6px; border-top:1px solid var(--border)">
+        <span class="text-xs muted">${COPYRIGHT_TEXT}</span>
+        <button data-action="close-modal" class="btn btn-primary text-xs" style="padding:8px 16px">懂了，開始使用！</button>
+      </div>
+    </div>
+  `;
+  showModal({ top: false });
+}
+
+function openReleaseNotesModal() {
+  const root = document.getElementById('modal-root');
+  delete root.dataset.modalKind;
+  root.innerHTML = `
+    <div class="sheet" data-stop-close="1">
+      <div class="row" style="padding-bottom:8px; border-bottom:1px solid var(--border)">
+        <div class="text-base font-bold">📋 版本更新日誌（目前 ${APP_VERSION}）</div>
+        <button data-action="close-modal" class="pill pill-subtle">關閉</button>
+      </div>
+
+      <div class="stack" style="gap:10px">
+        ${RELEASE_NOTES.map(
+          (rel, i) => `
+          <div class="card-compact stack" style="background:var(--bg); border:1px solid ${i === 0 ? 'var(--study)' : 'var(--border)'}; gap:6px">
+            <div class="row">
+              <span class="text-sm font-bold" style="color:${i === 0 ? 'var(--study)' : 'var(--text)'}">${esc(rel.version)}${i === 0 ? '（最新）' : ''}</span>
+              <span class="text-xs muted">${esc(rel.date)}</span>
+            </div>
+            <ul style="margin:0; padding-left:18px; display:flex; flex-direction:column; gap:4px" class="text-xs muted">
+              ${rel.items.map((item) => `<li style="line-height:1.55">${esc(item)}</li>`).join('')}
+            </ul>
+          </div>
+        `
+        ).join('')}
+      </div>
+
+      <div class="row" style="padding-top:6px; border-top:1px solid var(--border)">
+        <a href="${FEEDBACK_FORM_URL}" target="_blank" rel="noopener noreferrer" class="text-xs font-semibold" style="color:var(--study); text-decoration:underline">🐞 發現 Bug 或有新點子？點此回報</a>
+        <button data-action="close-modal" class="btn btn-subtle text-xs" style="padding:7px 14px">關閉</button>
+      </div>
+    </div>
+  `;
+  showModal({ top: false });
+}
+
 /* ---------- Focus Timer Overlay ---------- */
 function startFocusForTask(taskId) {
   const day = getOrInitDay(appState, currentDateKey);
@@ -3626,15 +3827,82 @@ document.addEventListener('click', async (e) => {
     case 'shuffle-combo': {
       const day = getOrInitDay(appState, currentDateKey);
       const hasUndone = day.tasks.some((t) => !t.done);
-      if (hasUndone && !confirm('這會用一組全新的「文理交錯＋玩樂套餐」取代目前未完成的任務卡片（已完成的會保留），確定嗎？')) {
+      if (hasUndone && !confirm('這會依你最近的考試落後科目與學習節奏，重新幫你排一組「文理交替＋玩樂充電」計畫（已完成的會保留），確定嗎？')) {
         return;
       }
       const keptDone = day.tasks.filter((t) => t.done);
       const usedDone = keptDone.reduce((s, t) => s + (Number(t.coins) || 0), 0);
       const leftForCombo = Math.max(4, day.freeCoins - usedDone);
-      day.tasks = [...keptDone, ...generateInterleavedCombo(leftForCombo, true, appState)];
+      const plan = generateSmartDayPlan(appState, currentDateKey, leftForCombo, true);
+      day.tasks = [...keptDone, ...plan.tasks];
       saveAndRender();
-      showToast('🎲 已幫你排好一組「文理交替＋穿插玩樂」套餐！');
+      showToast(`✨ 已安排今天：${plan.summaryReason}`);
+      break;
+    }
+
+    case 'set-task-quality': {
+      const day = getOrInitDay(appState, currentDateKey);
+      const task = day.tasks.find((t) => t.id === btn.dataset.id);
+      if (!task) return;
+      const nextQ = btn.dataset.q;
+      task.quality = task.quality === nextQ ? '' : nextQ;
+      if (task.quality === 'stuck') task.stuckDismissed = false;
+      saveAndRender();
+      if (task.quality === 'clear') showToast('💡 太棒了，已記下這段觀念通了！');
+      else if (task.quality === 'stuck') showToast('🌀 已標記卡關，明天投入金幣時會悄悄提醒你補洞');
+      break;
+    }
+
+    case 'add-stuck-review': {
+      const srcDay = appState.days?.[btn.dataset.date];
+      const srcTask = srcDay?.tasks?.find((t) => t.id === btn.dataset.tid);
+      if (!srcTask) return;
+      srcTask.stuckDismissed = true;
+      addTaskToCurrentDay({
+        type: 'study',
+        subjectId: srcTask.subjectId || 'other',
+        cramSub: '',
+        title: `🩹 回頭補洞：${srcTask.title.replace(/^🩹 回頭補洞：/, '')}`.slice(0, 56),
+        coins: 0.5,
+        countsExam: srcTask.subjectId !== 'cram_hw'
+      });
+      break;
+    }
+
+    case 'dismiss-stuck-review': {
+      const srcDay = appState.days?.[btn.dataset.date];
+      const srcTask = srcDay?.tasks?.find((t) => t.id === btn.dataset.tid);
+      if (srcTask) {
+        srcTask.stuckDismissed = true;
+        storage.saveState(appState);
+        renderAddSheet();
+      }
+      break;
+    }
+
+    case 'open-manual-modal':
+      openManualModal();
+      break;
+
+    case 'open-release-notes-modal':
+      openReleaseNotesModal();
+      break;
+
+    case 'check-app-update': {
+      showToast('🔄 正在檢查並載入最新版本…');
+      try {
+        if ('caches' in window) {
+          const keys = await caches.keys();
+          await Promise.all(keys.map((k) => caches.delete(k)));
+        }
+        if ('serviceWorker' in navigator) {
+          const regs = await navigator.serviceWorker.getRegistrations();
+          await Promise.all(regs.map((r) => r.update().catch(() => {})));
+        }
+      } catch {
+        // ignore cache API errors in private mode
+      }
+      setTimeout(() => location.reload(), 350);
       break;
     }
 
