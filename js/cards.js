@@ -388,7 +388,7 @@ export const SEASON1_CARDS = [
     fxType: 'lightning',
     fxColors: ['#3B82F6', '#EC4899', '#A855F7'],
     image: './assets/cards/s1_05_sr.webp',
-    ready: false
+    ready: true
   },
   {
     id: 's1_05_ssr',
