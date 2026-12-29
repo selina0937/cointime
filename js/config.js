@@ -13,13 +13,24 @@ export const FIREBASE_CONFIG = {
   measurementId: "G-CGXQ4K2QKN"
 };
 
-export const APP_VERSION = 'v4.0';
-export const APP_RELEASE_DATE = '2026-12-28';
+export const APP_VERSION = 'v4.1';
+export const APP_RELEASE_DATE = '2026-12-29';
 export const FEEDBACK_FORM_URL = 'https://forms.gle/1crAa3U2spGK8FBDA';
 export const COPYRIGHT_OWNER = 'ARK';
 export const COPYRIGHT_TEXT = '© 2026 CoinTime（金幣時間）· ARK. All rights reserved.';
 
 export const RELEASE_NOTES = [
+  {
+    version: 'v4.1',
+    date: '2026-12-29',
+    items: [
+      '全站月曆＆7 日條升級：週末與台灣國定假日統一護眼暖紅字（日／夜雙模式高對比調色，並自動避開補班日標示「補」）',
+      '戰報新增「🕸️ 各科投入傾向雷達圖」（自動連動自訂科目，本期實線 vs 上期虛線，一眼看穿偏科凹角）',
+      '週／年戰報升級為「📊 四色柱狀 × 專注淨效率％折線」複合圖，同時看見投入量與專注品質',
+      '學霸級智慧教練升級：新增偏科逃避提醒、高卡關率費曼觀念重整建議、補習 vs 自主輸出提醒，以及 7 天艾賓浩斯記憶曲線回顧',
+      '新增第 4 條「⚡ 暗影獵人線（E 級 → 暗影君王）」並取消等級封頂（破 12 階後開啟無限覺醒星等 ★）；移除舊版心願獎勵商店，為下一版角色收集基地鋪路'
+    ]
+  },
   {
     version: 'v4.0',
     date: '2026-12-28',

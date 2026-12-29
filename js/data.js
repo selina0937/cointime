@@ -556,29 +556,36 @@ export function isExamArchived(exam, todayKey = formatDateKey()) {
 }
 
 /**
- * 找出過去 1~3 天標記為「🌀 卡關」且尚未略過的學習任務（供隔天溫柔提醒補洞）
+ * 找出過去 1~3 天標記「🌀 卡關」以及 6~8 天前（7 天艾賓浩斯記憶曲線）需要回顧的學習任務
  */
 export function findRecentStuckTasks(state, currentDateKey = formatDateKey(), lookbackDays = 3) {
   const results = [];
-  for (let d = 1; d <= lookbackDays; d++) {
-    const key = shiftDateKey(currentDateKey, -d);
+  const checkOffsets = [];
+  for (let d = 1; d <= lookbackDays; d++) checkOffsets.push({ offset: d, reviewType: 'recent' });
+  // 艾賓浩斯 7 天記憶曲線節點（6~8 天前標記卡關、尚未點「已複習」者）
+  for (let d = 6; d <= 8; d++) checkOffsets.push({ offset: d, reviewType: 'week' });
+
+  checkOffsets.forEach(({ offset, reviewType }) => {
+    const key = shiftDateKey(currentDateKey, -offset);
     const day = state?.days?.[key];
-    if (!day || !Array.isArray(day.tasks)) continue;
+    if (!day || !Array.isArray(day.tasks)) return;
     day.tasks.forEach((t) => {
-      if (t.type === 'study' && t.done && t.quality === 'stuck' && !t.stuckDismissed) {
-        const sub = getSubjectById(t.subjectId, state);
-        results.push({
-          dateKey: key,
-          taskId: t.id,
-          subjectId: t.subjectId,
-          subjectIcon: sub.icon,
-          subjectName: t.subjectNameSnapshot && sub.id === 'other' ? t.subjectNameSnapshot : sub.name,
-          title: t.title
-        });
-      }
+      if (t.type !== 'study' || !t.done || t.quality !== 'stuck') return;
+      if (reviewType === 'recent' && t.stuckDismissed) return;
+      if (reviewType === 'week' && t.weekReviewDismissed) return;
+      const sub = getSubjectById(t.subjectId, state);
+      results.push({
+        dateKey: key,
+        taskId: t.id,
+        subjectId: t.subjectId,
+        subjectIcon: sub.icon,
+        subjectName: t.subjectNameSnapshot && sub.id === 'other' ? t.subjectNameSnapshot : sub.name,
+        title: t.title,
+        reviewType
+      });
     });
-  }
-  return results.slice(0, 3);
+  });
+  return results.slice(0, 4);
 }
 
 /**
@@ -837,6 +844,8 @@ export function computePeriodReport(state, period = 'week', anchorDateKey = form
   const studyBreakdown = { cram: 0, school_hw: 0, self_study: 0 };
   const cramSubBreakdown = {};
   const selfSubjectBreakdown = {};
+  const currentSubjectCoinsById = {};
+  const stuckBySubjectId = {};
   let warmupDone = 0;
   let chillDaysCount = 0;
   let activeStudyDays = 0;
@@ -879,7 +888,12 @@ export function computePeriodReport(state, period = 'week', anchorDateKey = form
           dayStudy = +(dayStudy + c).toFixed(1);
           if (c === 0.5) warmupDone++;
           if (t.quality === 'clear') qualityClearCount++;
-          else if (t.quality === 'stuck') qualityStuckCount++;
+          else if (t.quality === 'stuck') {
+            qualityStuckCount++;
+            if (t.subjectId && !['cram_hw', 'school_hw'].includes(t.subjectId)) {
+              stuckBySubjectId[t.subjectId] = (stuckBySubjectId[t.subjectId] || 0) + 1;
+            }
+          }
           if (t.subjectId === 'cram_hw') {
             studyBreakdown.cram = +(studyBreakdown.cram + c).toFixed(1);
             const subLabel = t.cramSub || '未分類';
@@ -891,6 +905,9 @@ export function computePeriodReport(state, period = 'week', anchorDateKey = form
             const sub = getSubjectById(t.subjectId, state);
             const displaySubName = t.subjectNameSnapshot && sub.id === 'other' ? t.subjectNameSnapshot : sub.name;
             selfSubjectBreakdown[displaySubName] = +((selfSubjectBreakdown[displaySubName] || 0) + c).toFixed(1);
+            if (t.subjectId) {
+              currentSubjectCoinsById[t.subjectId] = +((currentSubjectCoinsById[t.subjectId] || 0) + c).toFixed(1);
+            }
           }
         } else if (t.type === 'play') {
           dayPlay = +(dayPlay + c).toFixed(1);
@@ -905,6 +922,7 @@ export function computePeriodReport(state, period = 'week', anchorDateKey = form
     if (dayStudy > 0) activeStudyDays++;
 
     if (period === 'week') {
+      const focusDenom = dayStudy + dayHole;
       chartBuckets.push({
         key,
         label: WEEKDAY_NAMES[wd],
@@ -912,7 +930,8 @@ export function computePeriodReport(state, period = 'week', anchorDateKey = form
         play: dayPlay,
         rest: dayRest,
         hole: dayHole,
-        chill: isChill
+        chill: isChill,
+        focusRate: focusDenom > 0 ? Math.round((dayStudy / focusDenom) * 100) : null
       });
     } else if (period === 'month') {
       dayMapForMonth[key] = { study: dayStudy, play: dayPlay, rest: dayRest, hole: dayHole, chill: isChill };
@@ -926,41 +945,68 @@ export function computePeriodReport(state, period = 'week', anchorDateKey = form
   });
 
   if (period === 'year') {
-    chartBuckets = yearMonthBuckets;
+    chartBuckets = yearMonthBuckets.map((b) => {
+      const focusDenom = b.study + b.hole;
+      return {
+        ...b,
+        focusRate: focusDenom > 0 ? Math.round((b.study / focusDenom) * 100) : null
+      };
+    });
   }
 
   const grandTotal = +(totals.study + totals.play + totals.rest + totals.hole).toFixed(1);
   const periodWord = period === 'week' ? '這週' : period === 'month' ? '這個月' : '這一年';
 
-  // v4.0 本機智慧教練觀察（完全本機運算，零 API 零外洩，口氣友善不說教）
+  // v4.1 統計上一期總學習金幣＆各科投入（供雷達圖「本期實線 vs 上期虛線」＋趨勢比對）
   let prevStudy = 0;
+  const prevSubjectCoinsById = {};
+  const collectPrevKey = (pk) => {
+    const pDay = state.days?.[pk];
+    (pDay?.tasks || []).forEach((t) => {
+      if (t.type === 'study' && t.done) {
+        const c = Number(t.coins) || 0;
+        prevStudy = +(prevStudy + c).toFixed(1);
+        if (t.subjectId && !['cram_hw', 'school_hw'].includes(t.subjectId)) {
+          prevSubjectCoinsById[t.subjectId] = +((prevSubjectCoinsById[t.subjectId] || 0) + c).toFixed(1);
+        }
+      }
+    });
+  };
   if (period === 'week') {
     const prevMonday = shiftDateKey(getMondayOfWeek(anchorDateKey), -7);
-    for (let i = 0; i < 7; i++) {
-      const pDay = state.days?.[shiftDateKey(prevMonday, i)];
-      (pDay?.tasks || []).forEach((t) => {
-        if (t.type === 'study' && t.done) prevStudy = +(prevStudy + (Number(t.coins) || 0)).toFixed(1);
-      });
-    }
+    for (let i = 0; i < 7; i++) collectPrevKey(shiftDateKey(prevMonday, i));
   } else if (period === 'month') {
     const prevM = parseDateKey(shiftMonthKey(anchorDateKey, -1));
-    const pCells = getMonthCalendarCells(prevM.getFullYear(), prevM.getMonth()).filter(Boolean);
-    pCells.forEach((pk) => {
-      const pDay = state.days?.[pk];
-      (pDay?.tasks || []).forEach((t) => {
-        if (t.type === 'study' && t.done) prevStudy = +(prevStudy + (Number(t.coins) || 0)).toFixed(1);
-      });
-    });
+    getMonthCalendarCells(prevM.getFullYear(), prevM.getMonth()).filter(Boolean).forEach(collectPrevKey);
+  } else {
+    const prevY = year - 1;
+    for (let m = 0; m < 12; m++) {
+      const daysInM = new Date(prevY, m + 1, 0).getDate();
+      for (let d = 1; d <= daysInM; d++) collectPrevKey(formatDateKey(new Date(prevY, m, d)));
+    }
   }
+
+  // 雷達圖資料序列（自動同步使用者自訂科目）
+  const userStudySubjects = getStudySubjects(state);
+  const radarSubjects = userStudySubjects.map((sub) => ({
+    id: sub.id,
+    name: sub.name,
+    icon: sub.icon,
+    current: currentSubjectCoinsById[sub.id] || 0,
+    prev: prevSubjectCoinsById[sub.id] || 0
+  }));
+
+  const overallFocusDenom = totals.study + totals.hole;
+  const avgFocusRate = overallFocusDenom > 0 ? Math.round((totals.study / overallFocusDenom) * 100) : null;
 
   const coachTips = [];
   if (grandTotal === 0) {
     coachTips.push(`${periodWord}還沒有完成紀錄！試著在今日點「✨ 幫我安排今天」或排 1 張 0.5 枚（15 分鐘）暖身任務，再配 1 枚玩樂金幣最無痛。`);
   } else {
     if (totals.study > 0 && totals.play > 0) {
-      coachTips.push(`${periodWord}你拿下了 ${totals.study} 枚學習金幣（共 ${activeStudyDays} 天有推進），同時享受了 ${totals.play} 枚玩樂金幣，勞逸平衡做得很好！`);
+      coachTips.push(`${periodWord}你拿下了 ${totals.study} 枚學習金幣（共 ${activeStudyDays} 天有推進${avgFocusRate !== null ? `・專注淨效率 ${avgFocusRate}%` : ''}），同時享受了 ${totals.play} 枚玩樂金幣，勞逸平衡做得很好！`);
     } else if (totals.study > 0) {
-      coachTips.push(`${periodWord}累積了 ${totals.study} 枚學習金幣！別忘了幫自己排幾枚 🔵 玩樂金幣，適當放鬆大腦吸收更快喔。`);
+      coachTips.push(`${periodWord}累積了 ${totals.study} 枚學習金幣${avgFocusRate !== null ? `（專注淨效率 ${avgFocusRate}%）` : ''}！別忘了幫自己排幾枚 🔵 玩樂金幣，適當放鬆大腦吸收更快喔。`);
     } else {
       coachTips.push(`${periodWord}主要在休息與玩樂充電，準備開工時從 0.5 枚暖身卡開始最順手！`);
     }
@@ -973,6 +1019,25 @@ export function computePeriodReport(state, period = 'week', anchorDateKey = form
       } else if (diffPct <= -25) {
         coachTips.push(`🌿 學習投入比${prevWord}少了約 ${Math.abs(diffPct)}%，這期比較忙或累的話很正常，改用 15 分鐘暖身卡維持手感就很棒。`);
       }
+    }
+
+    // 學霸診斷 1：偏科／逃避弱科雷達分析
+    if (studyBreakdown.self_study >= 2 && radarSubjects.length >= 3) {
+      const sortedRadar = [...radarSubjects].sort((a, b) => b.current - a.current);
+      const topSub = sortedRadar[0];
+      const zeroSubs = sortedRadar.filter((s) => s.current === 0);
+      const topShare = topSub.current / Math.max(0.5, studyBreakdown.self_study);
+      if (topShare >= 0.45 && zeroSubs.length > 0) {
+        const missNames = zeroSubs.slice(0, 2).map((s) => `${s.icon}${s.name}`).join('、');
+        coachTips.push(`🕸️ 學霸偏科雷達：「${topSub.icon}${topSub.name}」佔了自主時間的 ${Math.round(topShare * 100)}%，而 ${missNames} 本期還是 0 枚——建議下週穿插 15 分鐘破冰卡，把雷達圖凹陷的角補起來！`);
+      }
+    }
+
+    // 學霸診斷 2：高卡關率 → 費曼學習法（觀念 vs 刷題）
+    const heavyStuck = Object.entries(stuckBySubjectId).sort((a, b) => b[1] - a[1])[0];
+    if (heavyStuck && heavyStuck[1] >= 2) {
+      const stSub = getSubjectById(heavyStuck[0], state);
+      coachTips.push(`🧠 費曼診斷：「${stSub.icon}${stSub.name}」本期標記了 ${heavyStuck[1]} 次「🌀 卡關」——頂大學霸心法建議先暫停狂刷題，改用 15 分鐘「闔書自己講一遍」找出觀念漏洞，效率會比硬刷快 3 倍！`);
     }
 
     const stalledEntry = Object.entries(plannedUndoneBySub).find(([, cnt]) => cnt >= 3);
@@ -1006,11 +1071,11 @@ export function computePeriodReport(state, period = 'week', anchorDateKey = form
     if (warmupDone >= 2) {
       coachTips.push(`🔥 靠「15 分鐘暖身」成功啟動了 ${warmupDone} 次，打破拖延超讚！`);
     }
-    if (qualityStuckCount > 0) {
-      coachTips.push(`🩹 本期你誠實標記了 ${qualityStuckCount} 次「🌀 卡關」，這代表你真的有在確認自己有沒有懂！`);
+    if (qualityStuckCount > 0 && !(heavyStuck && heavyStuck[1] >= 2)) {
+      coachTips.push(`🩹 本期你誠實標記了 ${qualityStuckCount} 次「🌀 卡關」，系統會在隔天與 7 天後悄悄提醒你補洞複習！`);
     }
     if (studyBreakdown.cram > studyBreakdown.self_study && studyBreakdown.cram >= 2) {
-      coachTips.push(`🏫 補習班作業佔了較多金幣，靠近段考時記得幫學校科目留一點空位喔。`);
+      coachTips.push(`🏫 補習作業佔比高於自主輸出（${studyBreakdown.cram} vs ${studyBreakdown.self_study} 枚）——學霸提醒：聽課趕作業只是輸入，考前一定要留時間給自己動手訂正與整理！`);
     } else if (totals.hole >= 2) {
       coachTips.push(`⚫ 誠實記下了 ${totals.hole} 枚黑洞時間非常棒——看見它就是贏過它的一半！`);
     }
@@ -1026,6 +1091,8 @@ export function computePeriodReport(state, period = 'week', anchorDateKey = form
     studyBreakdown,
     cramSubBreakdown,
     selfSubjectBreakdown,
+    radarSubjects,
+    avgFocusRate,
     warmupDone,
     chillDaysCount,
     activeStudyDays,

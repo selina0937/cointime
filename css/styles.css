@@ -18,6 +18,8 @@
   --rest-ink: #0D2017;
   --hole: #9C96B0;
   --hole-ink: #191820;
+  --holiday: #FF8A7A;
+  --holiday-bg: rgba(255, 138, 122, 0.14);
   --danger: #D97373;
   --shadow: 0 8px 28px rgba(0, 0, 0, 0.24);
   --radius-xl: 24px;
@@ -38,6 +40,17 @@ html[data-font="large"] {
 
 html[data-font="xlarge"] {
   font-size: 20px;
+}
+
+/* ---------- Mode-Specific Eye-Care Holiday Red ---------- */
+body[data-mode="day"] {
+  --holiday: #C84B31;
+  --holiday-bg: rgba(200, 75, 49, 0.08);
+}
+
+body[data-mode="night"] {
+  --holiday: #FF8A7A;
+  --holiday-bg: rgba(255, 138, 122, 0.14);
 }
 
 /* ---------- Day Palettes ---------- */
@@ -578,6 +591,15 @@ button {
   border-color: var(--border);
 }
 
+.week-cell.is-holiday:not(.is-selected) {
+  background-color: var(--holiday-bg);
+}
+
+.week-cell.is-holiday .week-cell-wd,
+.week-cell.is-holiday .week-cell-num {
+  color: var(--holiday);
+}
+
 .week-cell-wd {
   font-size: 0.72rem;
   color: var(--muted);
@@ -640,7 +662,12 @@ button {
   padding-bottom: 4px;
 }
 
+.cal-head.is-weekend {
+  color: var(--holiday);
+}
+
 .cal-day {
+  position: relative;
   min-height: 52px;
   padding: 5px 3px;
   border-radius: 12px;
@@ -652,6 +679,25 @@ button {
   justify-content: space-between;
   gap: 2px;
   transition: border-color 150ms ease, background-color 150ms ease;
+}
+
+.cal-day.is-holiday {
+  background-color: var(--holiday-bg);
+  border-color: color-mix(in srgb, var(--holiday) 32%, var(--border));
+}
+
+.cal-day.is-holiday .cal-day-num {
+  color: var(--holiday);
+}
+
+.cal-holiday-dot {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background-color: var(--holiday);
 }
 
 .cal-day.selected {
@@ -1366,6 +1412,63 @@ button {
   background-color: color-mix(in srgb, var(--study) 18%, var(--bg));
   border-color: var(--study);
   color: var(--study);
+}
+
+/* v4.1 Combo Chart (Bars + Focus Efficiency Line Overlay) & Radar Chart */
+.combo-chart-wrap {
+  position: relative;
+  width: 100%;
+}
+
+.combo-line-svg {
+  position: absolute;
+  top: 12px;
+  left: 0;
+  width: 100%;
+  height: 86px;
+  pointer-events: none;
+  overflow: visible;
+}
+
+.radar-wrap {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+
+.radar-svg {
+  width: 100%;
+  max-width: 300px;
+  height: auto;
+  display: block;
+}
+
+.track-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  width: 100%;
+}
+
+.track-btn {
+  padding: 8px 10px;
+  border-radius: 12px;
+  font-size: 0.82rem;
+  font-weight: 700;
+  background-color: var(--bg);
+  border: 1.5px solid var(--border);
+  color: var(--muted);
+  text-align: center;
+  touch-action: manipulation;
+  transition: border-color 140ms ease, background-color 140ms ease, color 140ms ease;
+}
+
+.track-btn.active {
+  background-color: var(--subtle);
+  border-color: var(--study);
+  color: var(--text);
 }
 
 @keyframes pinShake {

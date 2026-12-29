@@ -25,8 +25,11 @@ const FALLBACK_HOLIDAYS = {
   '2026-04-06': { name: '補假', shortName: '補假', isNationalHoliday: true, isMakeupWork: false },
   '2026-06-19': { name: '端午節', shortName: '端午', isNationalHoliday: true, isMakeupWork: false },
   '2026-09-25': { name: '中秋節', shortName: '中秋', isNationalHoliday: true, isMakeupWork: false },
+  '2026-09-28': { name: '教師節', shortName: '教師節', isNationalHoliday: true, isMakeupWork: false },
   '2026-10-09': { name: '補假', shortName: '補假', isNationalHoliday: true, isMakeupWork: false },
   '2026-10-10': { name: '國慶日', shortName: '國慶', isNationalHoliday: true, isMakeupWork: false },
+  '2026-10-25': { name: '光復節', shortName: '光復節', isNationalHoliday: true, isMakeupWork: false },
+  '2026-12-25': { name: '行憲紀念日', shortName: '行憲日', isNationalHoliday: true, isMakeupWork: false },
   // 2027 主要國定假日
   '2027-01-01': { name: '開國紀念日', shortName: '元旦', isNationalHoliday: true, isMakeupWork: false },
   '2027-02-04': { name: '小年夜', shortName: '小年夜', isNationalHoliday: true, isMakeupWork: false },
@@ -99,6 +102,27 @@ export function getTaiwanHoliday(dateKey) {
     return cachedYear[dateKey] || null;
   }
   return FALLBACK_HOLIDAYS[dateKey] || null;
+}
+
+/**
+ * 統一判斷任意日期於月曆／7 日條的假日顯示狀態：
+ * - isRedDay: 國定假日／補假，或「非補班日」的週六、週日
+ * - isMakeupWork: 行政院公布補行上班／上課日（維持平日字色並標「補」）
+ */
+export function getCalendarDayTag(dateKey) {
+  if (!dateKey || dateKey.length < 10) {
+    return { isRedDay: false, isNationalHoliday: false, isMakeupWork: false, isWeekend: false, shortLabel: '', fullName: '' };
+  }
+  const [y, m, d] = dateKey.split('-').map(Number);
+  const wd = new Date(y, (m || 1) - 1, d || 1).getDay();
+  const isWeekend = wd === 0 || wd === 6;
+  const h = getTaiwanHoliday(dateKey);
+  const isNationalHoliday = Boolean(h?.isNationalHoliday);
+  const isMakeupWork = Boolean(h?.isMakeupWork);
+  const isRedDay = isNationalHoliday || (isWeekend && !isMakeupWork);
+  const shortLabel = isNationalHoliday ? h.shortName : isMakeupWork ? '補' : '';
+  const fullName = h?.name || (isWeekend && !isMakeupWork ? (wd === 0 ? '週日' : '週六') : '');
+  return { isRedDay, isNationalHoliday, isMakeupWork, isWeekend, shortLabel, fullName };
 }
 
 export function isHolidayYearLoaded(year) {

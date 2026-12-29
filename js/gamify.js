@@ -24,6 +24,12 @@ export const RANK_TRACKS = {
     label: '🎱 專注大師線',
     desc: '見習 → 破題者 → 控場者 → 清檯大師',
     titles: ['專注見習', '破題新手', '節奏探索', '穩定控場', '精準連線', '解謎好手', '進階控球', '一桿清檯', '領域大師', '時間建築師', '自律宗師', '時間掌控者']
+  },
+  hunter: {
+    id: 'hunter',
+    label: '⚡ 暗影獵人線',
+    desc: 'E 級覺醒 → S 級獵人 → 👑 暗影君王（我獨自升級靈感）',
+    titles: ['E 級覺醒', 'D 級獵人', 'C 級突擊', 'B 級菁英', 'A 級王牌', 'S 級初階', 'S 級獵人', '國家權力級', '暗影先鋒', '暗影騎士', '暗影元帥', '👑 暗影君王']
   }
 };
 
@@ -122,7 +128,10 @@ export function computeLevelProgress(totalStudyCoins, rankTrackId = 'slayer') {
   const coinsToNext = Math.max(0, +(nextThreshold - earned).toFixed(1));
 
   const track = RANK_TRACKS[rankTrackId] || RANK_TRACKS.slayer;
-  const rankTitle = track.titles[Math.min(track.titles.length - 1, level - 1)];
+  const baseTitle = track.titles[Math.min(track.titles.length - 1, level - 1)];
+  // 超過 12 階後開啟無限覺醒星等（★1, ★2...），一路讀到高中大學永不封頂！
+  const prestigeStars = Math.max(0, level - track.titles.length);
+  const rankTitle = prestigeStars > 0 ? `${baseTitle} ★${prestigeStars}` : baseTitle;
 
   let coinTier = COIN_TIERS[0];
   COIN_TIERS.forEach((t) => {

@@ -48,7 +48,8 @@ import {
   preloadTaiwanHolidays,
   loadTaiwanHolidaysForYear,
   isHolidayYearLoaded,
-  getLoadedHolidayYears
+  getLoadedHolidayYears,
+  getCalendarDayTag
 } from './holidays.js';
 import {
   RANK_TRACKS,
@@ -410,14 +411,17 @@ function renderWeekStrip() {
         .map((key, idx) => {
           const dt = parseDateKey(key);
           const sum = getDaySummary(appState, key);
+          const dayTag = getCalendarDayTag(key);
           const selected = key === currentDateKey;
           const isToday = key === todayKey;
 
           let indicator = '';
           if (sum.examsOnDay.length > 0) {
             indicator += '<span title="考試日">🎯</span>';
-          } else if (sum.holiday && sum.holiday.isNationalHoliday && sum.plannedStudy === 0) {
-            indicator += `<span style="color:var(--rest); font-weight:700" title="${esc(sum.holiday.name)}">${esc(sum.holiday.shortName.slice(0, 2))}</span>`;
+          } else if (dayTag.isNationalHoliday && sum.plannedStudy === 0) {
+            indicator += `<span style="color:var(--holiday); font-weight:700" title="${esc(dayTag.fullName)}">${esc(dayTag.shortLabel.slice(0, 2))}</span>`;
+          } else if (dayTag.isMakeupWork && sum.plannedStudy === 0) {
+            indicator += `<span class="muted" style="font-weight:700" title="${esc(dayTag.fullName)}">補</span>`;
           } else if (sum.isChill && sum.plannedStudy === 0) {
             indicator += '<span title="放飛日">🌴</span>';
           } else {
@@ -433,7 +437,7 @@ function renderWeekStrip() {
           }
 
           return `
-            <button data-action="select-date" data-key="${key}" class="week-cell ${selected ? 'is-selected' : ''} ${isToday ? 'is-today' : ''}">
+            <button data-action="select-date" data-key="${key}" class="week-cell ${selected ? 'is-selected' : ''} ${isToday ? 'is-today' : ''} ${dayTag.isRedDay ? 'is-holiday' : ''}" title="${esc(dayTag.fullName || key)}">
               <span class="week-cell-wd">${MON_FIRST_LABELS[idx]}</span>
               <span class="week-cell-num" style="${isToday ? 'color:var(--study)' : ''}">${dt.getDate()}</span>
               <span class="week-dots">${indicator}</span>
@@ -573,7 +577,7 @@ function renderToday(main) {
 
   let gameBanner = '';
   if (style === 'game') {
-    const { totalEarned, available } = computeRewardBalance(appState);
+    const { totalEarned } = computeRewardBalance(appState);
     const prog = computeLevelProgress(totalEarned, appState.settings.rankTrack || 'slayer');
     gameBanner = `
       <section class="card card-compact stack" style="gap:8px">
@@ -584,7 +588,7 @@ function renderToday(main) {
           </div>
           <div class="row" style="gap:6px">
             <button data-action="open-gamify-modal" class="pill pill-subtle" style="padding:4px 9px">🎁 圖鑑</button>
-            <button data-action="switch-tab" data-tab="report" class="tag" style="color:var(--study)">存摺 ${available}</button>
+            <button data-action="switch-tab" data-tab="report" class="tag" style="color:var(--study)">累計 ${totalEarned}</button>
           </div>
         </div>
         <div class="stack" style="gap:4px">
@@ -856,12 +860,13 @@ function renderCalendarModal() {
 
       <!-- Calendar Grid -->
       <div class="cal-grid">
-        ${MON_FIRST_LABELS.map((l) => `<div class="cal-head">${l}</div>`).join('')}
+        ${MON_FIRST_LABELS.map((l, i) => `<div class="cal-head ${i >= 5 ? 'is-weekend' : ''}">${l}</div>`).join('')}
         ${cells
           .map((key) => {
             if (!key) return '<div class="cal-day empty"></div>';
             const dNum = parseDateKey(key).getDate();
             const sum = getDaySummary(appState, key);
+            const dayTag = getCalendarDayTag(key);
             const isSel = key === calPreviewDateKey;
             const isTd = key === todayKey;
 
@@ -870,16 +875,21 @@ function renderCalendarModal() {
               metaHtml = `<span class="cal-day-meta" style="color:var(--study)">🎯考</span>`;
             } else if (sum.plannedAll > 0) {
               metaHtml = `<span class="cal-day-meta" style="color:${sum.doneAll >= sum.plannedAll ? 'var(--rest)' : 'var(--study)'}">${sum.doneAll}/${sum.plannedAll}</span>`;
-            } else if (sum.holiday && sum.holiday.isNationalHoliday) {
-              metaHtml = `<span class="cal-day-meta" style="color:var(--rest)">${esc(sum.holiday.shortName)}</span>`;
+            } else if (dayTag.isNationalHoliday) {
+              metaHtml = `<span class="cal-day-meta" style="color:var(--holiday)">${esc(dayTag.shortLabel)}</span>`;
+            } else if (dayTag.isMakeupWork) {
+              metaHtml = `<span class="cal-day-meta muted">補</span>`;
             } else if (sum.isChill) {
               metaHtml = `<span class="cal-day-meta">🌴</span>`;
             } else if (sum.vacation) {
               metaHtml = `<span class="cal-day-meta" style="color:var(--play)">🏖️</span>`;
             }
 
+            const showCornerDot = dayTag.isNationalHoliday && (sum.examsOnDay.length > 0 || sum.plannedAll > 0);
             return `
-              <button data-action="cal-pick-day" data-key="${key}" class="cal-day ${isSel ? 'selected' : ''} ${isTd ? 'today' : ''}">
+              <button data-action="cal-pick-day" data-key="${key}" title="${esc(dayTag.fullName || key)}"
+                class="cal-day ${isSel ? 'selected' : ''} ${isTd ? 'today' : ''} ${dayTag.isRedDay ? 'is-holiday' : ''}">
+                ${showCornerDot ? '<span class="cal-holiday-dot" aria-hidden="true"></span>' : ''}
                 <span class="cal-day-num">${dNum}</span>
                 ${metaHtml || '<span class="cal-day-meta">&nbsp;</span>'}
               </button>
@@ -889,8 +899,8 @@ function renderCalendarModal() {
       </div>
 
       <div class="text-xs muted row-wrap" style="gap:10px">
-        <span>數字＝已完成／已排金幣</span>
-        <span>🇹🇼 國定假日</span>
+        <span><strong style="color:var(--holiday)">紅字</strong>＝週末／國定假日</span>
+        <span>數字＝完成／已排</span>
         <span>🏖️ 寒暑假</span>
         <span>🌴 放飛日</span>
         <span>🎯 考試日</span>
@@ -931,50 +941,209 @@ function renderReport(main) {
     studyBreakdown.cram + studyBreakdown.school_hw + studyBreakdown.self_study
   );
 
-  // Period-specific visualization card (Unified 4-color 🟡🔵🟢⚫ balance across Week / Month / Year!)
+  // Helper: SVG Focus Efficiency Line Overlay (bars + focus rate % combo chart)
+  const buildFocusLineOverlay = (buckets, heightPx = 86) => {
+    const n = buckets.length;
+    if (!n) return '';
+    const W = 320;
+    const pts = [];
+    buckets.forEach((b, i) => {
+      if (b.focusRate === null || b.focusRate === undefined) return;
+      const x = +(((i + 0.5) / n) * W).toFixed(1);
+      const y = +(10 + (1 - Math.max(0, Math.min(100, b.focusRate)) / 100) * (heightPx - 20)).toFixed(1);
+      pts.push({ x, y, rate: b.focusRate });
+    });
+    if (!pts.length) return '';
+    const poly = pts.map((p) => `${p.x},${p.y}`).join(' ');
+    return `
+      <svg class="combo-line-svg" viewBox="0 0 ${W} ${heightPx}" preserveAspectRatio="none" aria-label="專注淨效率折線">
+        ${pts.length >= 2 ? `<polyline points="${poly}" fill="none" stroke="var(--rest)" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke" />` : ''}
+        ${pts
+          .map(
+            (p) => `
+          <circle cx="${p.x}" cy="${p.y}" r="3.4" fill="var(--card)" stroke="var(--rest)" stroke-width="2" vector-effect="non-scaling-stroke" />
+        `
+          )
+          .join('')}
+      </svg>
+    `;
+  };
+
+  // Helper: SVG Multi-Subject Radar Chart (Current Solid vs Previous Dashed)
+  const buildSubjectRadarHtml = (radarSubjects) => {
+    const totalSelf = radarSubjects.reduce((s, x) => s + x.current, 0);
+    const hasPrev = radarSubjects.some((x) => x.prev > 0);
+    const prevWord = reportPeriod === 'week' ? '上週' : reportPeriod === 'month' ? '上月' : '去年';
+
+    if (radarSubjects.length < 3) {
+      const maxBar = Math.max(2, ...radarSubjects.map((s) => Math.max(s.current, s.prev)));
+      return `
+        <section class="card stack" style="gap:10px">
+          <div class="row">
+            <span class="text-base font-bold">🕸️ 各科投入傾向分析</span>
+            <span class="text-xs muted">自訂達 3 科以上自動展開雷達圖</span>
+          </div>
+          ${radarSubjects
+            .map(
+              (s) => `
+            <div class="stack" style="gap:4px">
+              <div class="row text-sm"><span>${s.icon} ${esc(s.name)}</span><span class="font-bold">${s.current} 枚（${prevWord} ${s.prev}）</span></div>
+              <div class="bar-track"><div class="bar-fill" style="width:${Math.round((s.current / maxBar) * 100)}%; background:var(--study)"></div></div>
+            </div>
+          `
+            )
+            .join('')}
+        </section>
+      `;
+    }
+
+    const cx = 140;
+    const cy = 114;
+    const R = 68;
+    const n = radarSubjects.length;
+    const maxVal = Math.max(2, ...radarSubjects.flatMap((s) => [s.current, s.prev]));
+
+    const ptAt = (idx, ratio) => {
+      const angle = -Math.PI / 2 + (idx * 2 * Math.PI) / n;
+      return {
+        x: +(cx + R * ratio * Math.cos(angle)).toFixed(1),
+        y: +(cy + R * ratio * Math.sin(angle)).toFixed(1),
+        angle
+      };
+    };
+
+    const gridRings = [0.33, 0.66, 1]
+      .map((r) => {
+        const pStr = Array.from({ length: n }, (_, i) => {
+          const p = ptAt(i, r);
+          return `${p.x},${p.y}`;
+        }).join(' ');
+        return `<polygon points="${pStr}" fill="none" stroke="var(--border)" stroke-width="1" />`;
+      })
+      .join('');
+
+    const spokes = Array.from({ length: n }, (_, i) => {
+      const p = ptAt(i, 1);
+      return `<line x1="${cx}" y1="${cy}" x2="${p.x}" y2="${p.y}" stroke="var(--border)" stroke-width="1" />`;
+    }).join('');
+
+    const curPoints = radarSubjects.map((s, i) => ptAt(i, Math.min(1, s.current / maxVal)));
+    const curPoly = curPoints.map((p) => `${p.x},${p.y}`).join(' ');
+
+    const prevPoly = hasPrev
+      ? radarSubjects
+          .map((s, i) => {
+            const p = ptAt(i, Math.min(1, s.prev / maxVal));
+            return `${p.x},${p.y}`;
+          })
+          .join(' ')
+      : '';
+
+    const labels = radarSubjects
+      .map((s, i) => {
+        const p = ptAt(i, 1.29);
+        const anchor = Math.abs(Math.cos(p.angle)) < 0.25 ? 'middle' : Math.cos(p.angle) > 0 ? 'start' : 'end';
+        const shortName = `${s.icon}${s.name.slice(0, 3)}`;
+        return `
+          <text x="${p.x}" y="${p.y - 2}" text-anchor="${anchor}" fill="var(--text)" font-size="11" font-weight="700">${esc(shortName)}</text>
+          <text x="${p.x}" y="${p.y + 11}" text-anchor="${anchor}" fill="var(--muted)" font-size="9.5" font-weight="600">${s.current}枚</text>
+        `;
+      })
+      .join('');
+
+    return `
+      <section class="card stack" style="gap:8px">
+        <div class="setting-row" style="gap:4px">
+          <span class="text-base font-bold">🕸️ 各科投入傾向雷達圖</span>
+          <span class="text-xs muted">
+            <strong style="color:var(--study)">▬ 本期</strong>${hasPrev ? `　┄ ${prevWord}` : ''}
+          </span>
+        </div>
+        <div class="radar-wrap">
+          <svg class="radar-svg" viewBox="0 0 280 232" role="img" aria-label="各科投入傾向雷達圖">
+            ${gridRings}
+            ${spokes}
+            ${
+              prevPoly
+                ? `<polygon points="${prevPoly}" fill="var(--muted)" fill-opacity="0.10" stroke="var(--muted)" stroke-width="1.4" stroke-dasharray="4 3" />`
+                : ''
+            }
+            ${
+              totalSelf > 0
+                ? `<polygon points="${curPoly}" fill="var(--study)" fill-opacity="0.24" stroke="var(--study)" stroke-width="2.2" stroke-linejoin="round" />`
+                : ''
+            }
+            ${curPoints
+              .map(
+                (p, i) =>
+                  radarSubjects[i].current > 0
+                    ? `<circle cx="${p.x}" cy="${p.y}" r="3.5" fill="var(--study)" stroke="var(--card)" stroke-width="1.5" />`
+                    : ''
+              )
+              .join('')}
+            ${labels}
+          </svg>
+          <div class="text-xs muted" style="text-align:center">
+            ${
+              totalSelf > 0
+                ? '形狀越飽滿代表各科越均衡；哪一角凹下去，就是下週優先排 15 分鐘破冰卡的目標！'
+                : '本期尚未完成自主科目學習金幣，打卡後這裡會自動描繪你的各科雷達形狀！'
+            }
+          </div>
+        </div>
+      </section>
+    `;
+  };
+
+  // Period-specific visualization card (Unified 4-color 🟡🔵🟢⚫ + Focus Rate Line / Holiday Red Calendar)
   let visualCardHtml = '';
   if (reportPeriod === 'week') {
     const maxDayCoins = Math.max(
       4,
       ...report.chartBuckets.map((d) => d.study + d.play + d.rest + d.hole)
     );
+    const weekLineSvg = buildFocusLineOverlay(report.chartBuckets, 86);
     visualCardHtml = `
       <section class="card stack">
         <div class="setting-row" style="gap:4px">
-          <span class="text-base font-bold">本週四色節奏（一～日）</span>
-          <span class="text-xs muted">🟡學習 🔵玩樂 🟢休息 ⚫黑洞 🌴放飛</span>
+          <span class="text-base font-bold">本週四色節奏 × 專注效率（一～日）</span>
+          <span class="text-xs muted">🟡學 🔵玩 🟢休 ⚫洞 <strong style="color:var(--rest)">━ 專注率%</strong></span>
         </div>
-        <div style="display:grid; grid-template-columns:repeat(7, 1fr); gap:8px; align-items:end; height:128px; padding-top:12px">
-          ${report.chartBuckets
-            .map((d) => {
-              const total = +(d.study + d.play + d.rest + d.hole).toFixed(1);
-              const hFor = (val) => (val > 0 ? Math.max(5, Math.round((val / maxDayCoins) * 78)) : 0);
-              const sH = hFor(d.study);
-              const pH = hFor(d.play);
-              const rH = hFor(d.rest);
-              const bH = hFor(d.hole);
-              return `
-                <button data-action="jump-date-from-report" data-key="${d.key}" class="stack" style="align-items:center; gap:6px"
-                  title="${d.key}：學習 ${d.study} / 玩樂 ${d.play} / 休息 ${d.rest} / 黑洞 ${d.hole}">
-                  <div style="height:86px; display:flex; flex-direction:column; justify-content:flex-end; align-items:center; gap:2px; width:100%">
-                    ${
-                      d.chill && total === 0
-                        ? '<span style="font-size:1.1rem">🌴</span>'
-                        : total === 0
-                        ? '<div style="width:18px; height:5px; background:var(--subtle); border-radius:6px"></div>'
-                        : `
-                          ${bH > 0 ? `<div style="width:18px; height:${bH}px; background:var(--hole); border-radius:4px"></div>` : ''}
-                          ${rH > 0 ? `<div style="width:18px; height:${rH}px; background:var(--rest); border-radius:4px"></div>` : ''}
-                          ${pH > 0 ? `<div style="width:18px; height:${pH}px; background:var(--play); border-radius:4px"></div>` : ''}
-                          ${sH > 0 ? `<div style="width:18px; height:${sH}px; background:var(--study); border-radius:4px"></div>` : ''}
-                        `
-                    }
-                  </div>
-                  <span class="text-xs font-semibold muted">${d.label}</span>
-                </button>
-              `;
-            })
-            .join('')}
+        <div class="combo-chart-wrap">
+          ${weekLineSvg}
+          <div style="display:grid; grid-template-columns:repeat(7, 1fr); gap:8px; align-items:end; height:128px; padding-top:12px">
+            ${report.chartBuckets
+              .map((d) => {
+                const total = +(d.study + d.play + d.rest + d.hole).toFixed(1);
+                const dayTag = getCalendarDayTag(d.key);
+                const hFor = (val) => (val > 0 ? Math.max(5, Math.round((val / maxDayCoins) * 78)) : 0);
+                const sH = hFor(d.study);
+                const pH = hFor(d.play);
+                const rH = hFor(d.rest);
+                const bH = hFor(d.hole);
+                return `
+                  <button data-action="jump-date-from-report" data-key="${d.key}" class="stack" style="align-items:center; gap:6px"
+                    title="${d.key}：學習 ${d.study} / 玩樂 ${d.play} / 休息 ${d.rest} / 黑洞 ${d.hole}${d.focusRate !== null ? `・專注率 ${d.focusRate}%` : ''}">
+                    <div style="height:86px; display:flex; flex-direction:column; justify-content:flex-end; align-items:center; gap:2px; width:100%">
+                      ${
+                        d.chill && total === 0
+                          ? '<span style="font-size:1.1rem">🌴</span>'
+                          : total === 0
+                          ? '<div style="width:18px; height:5px; background:var(--subtle); border-radius:6px"></div>'
+                          : `
+                            ${bH > 0 ? `<div style="width:18px; height:${bH}px; background:var(--hole); border-radius:4px"></div>` : ''}
+                            ${rH > 0 ? `<div style="width:18px; height:${rH}px; background:var(--rest); border-radius:4px"></div>` : ''}
+                            ${pH > 0 ? `<div style="width:18px; height:${pH}px; background:var(--play); border-radius:4px"></div>` : ''}
+                            ${sH > 0 ? `<div style="width:18px; height:${sH}px; background:var(--study); border-radius:4px"></div>` : ''}
+                          `
+                      }
+                    </div>
+                    <span class="text-xs font-semibold ${dayTag.isRedDay ? '' : 'muted'}" style="${dayTag.isRedDay ? 'color:var(--holiday)' : ''}">${d.label}</span>
+                  </button>
+                `;
+              })
+              .join('')}
+          </div>
         </div>
       </section>
     `;
@@ -983,14 +1152,15 @@ function renderReport(main) {
       <section class="card stack">
         <div class="setting-row" style="gap:4px">
           <span class="text-base font-bold">整月四色平衡月曆（點擊可跳轉該日）</span>
-          <span class="text-xs muted">🟡學習 🔵玩樂 🟢休息 ⚫黑洞</span>
+          <span class="text-xs muted">🟡學 🔵玩 🟢休 ⚫洞 ・<strong style="color:var(--holiday)">紅字</strong>假日</span>
         </div>
         <div class="cal-grid">
-          ${MON_FIRST_LABELS.map((l) => `<div class="cal-head">${l}</div>`).join('')}
+          ${MON_FIRST_LABELS.map((l, i) => `<div class="cal-head ${i >= 5 ? 'is-weekend' : ''}">${l}</div>`).join('')}
           ${report.monthCells
             .map((key) => {
               if (!key) return '<div class="cal-day empty"></div>';
               const dNum = parseDateKey(key).getDate();
+              const dayTag = getCalendarDayTag(key);
               const info = report.dayMapForMonth[key] || { study: 0, play: 0, rest: 0, hole: 0, chill: false };
               const dayTot = +(info.study + info.play + info.rest + info.hole).toFixed(1);
               const wPct = (v) => (dayTot > 0 ? Math.max(8, Math.round((v / dayTot) * 100)) : 0);
@@ -1004,12 +1174,19 @@ function renderReport(main) {
                        ${info.hole > 0 ? `<span style="width:${wPct(info.hole)}%; background:var(--hole)"></span>` : ''}
                      </div>
                      <span class="cal-day-meta muted">${dayTot}枚</span>`
+                  : dayTag.isNationalHoliday
+                  ? `<span class="cal-day-meta" style="color:var(--holiday)">${esc(dayTag.shortLabel)}</span>`
+                  : dayTag.isMakeupWork
+                  ? `<span class="cal-day-meta muted">補</span>`
                   : info.chill
                   ? `<span class="cal-day-meta">🌴</span>`
                   : `<span class="cal-day-meta">&nbsp;</span>`;
 
+              const showCornerDot = dayTag.isNationalHoliday && dayTot > 0;
               return `
-                <button data-action="jump-date-from-report" data-key="${key}" class="cal-day" style="min-height:54px; padding:5px 4px">
+                <button data-action="jump-date-from-report" data-key="${key}" title="${esc(dayTag.fullName || key)}"
+                  class="cal-day ${dayTag.isRedDay ? 'is-holiday' : ''}" style="min-height:54px; padding:5px 4px">
+                  ${showCornerDot ? '<span class="cal-holiday-dot" aria-hidden="true"></span>' : ''}
                   <span class="cal-day-num">${dNum}</span>
                   ${barHtml}
                 </button>
@@ -1024,83 +1201,50 @@ function renderReport(main) {
       8,
       ...report.chartBuckets.map((m) => m.study + m.play + m.rest + m.hole)
     );
+    const yearLineSvg = buildFocusLineOverlay(report.chartBuckets, 90);
     visualCardHtml = `
       <section class="card stack">
         <div class="setting-row" style="gap:4px">
-          <span class="text-base font-bold">全年 12 個月四色累積走勢</span>
-          <span class="text-xs muted">🟡學習 🔵玩樂 🟢休息 ⚫黑洞</span>
+          <span class="text-base font-bold">全年 12 個月四色走勢 × 專注率</span>
+          <span class="text-xs muted">🟡學 🔵玩 🟢休 ⚫洞 <strong style="color:var(--rest)">━ 專注率%</strong></span>
         </div>
-        <div style="display:grid; grid-template-columns:repeat(12, 1fr); gap:4px; align-items:end; height:132px; padding-top:12px">
-          ${report.chartBuckets
-            .map((m, idx) => {
-              const tot = +(m.study + m.play + m.rest + m.hole).toFixed(1);
-              const hFor = (val) => (val > 0 ? Math.max(4, Math.round((val / maxMonthCoins) * 82)) : 0);
-              const sH = hFor(m.study);
-              const pH = hFor(m.play);
-              const rH = hFor(m.rest);
-              const bH = hFor(m.hole);
-              return `
-                <div class="stack" style="align-items:center; gap:5px" title="${idx + 1}月：學習 ${m.study} / 玩樂 ${m.play} / 休息 ${m.rest} / 黑洞 ${m.hole}">
-                  <div style="height:90px; display:flex; flex-direction:column; justify-content:flex-end; align-items:center; gap:2px; width:100%">
-                    ${
-                      tot === 0
-                        ? '<div style="width:100%; max-width:16px; height:4px; background:var(--subtle); border-radius:4px"></div>'
-                        : `
-                          ${bH > 0 ? `<div style="width:100%; max-width:16px; height:${bH}px; background:var(--hole); border-radius:3px"></div>` : ''}
-                          ${rH > 0 ? `<div style="width:100%; max-width:16px; height:${rH}px; background:var(--rest); border-radius:3px"></div>` : ''}
-                          ${pH > 0 ? `<div style="width:100%; max-width:16px; height:${pH}px; background:var(--play); border-radius:3px"></div>` : ''}
-                          ${sH > 0 ? `<div style="width:100%; max-width:16px; height:${sH}px; background:var(--study); border-radius:3px"></div>` : ''}
-                        `
-                    }
+        <div class="combo-chart-wrap">
+          ${yearLineSvg}
+          <div style="display:grid; grid-template-columns:repeat(12, 1fr); gap:4px; align-items:end; height:132px; padding-top:12px">
+            ${report.chartBuckets
+              .map((m, idx) => {
+                const tot = +(m.study + m.play + m.rest + m.hole).toFixed(1);
+                const hFor = (val) => (val > 0 ? Math.max(4, Math.round((val / maxMonthCoins) * 82)) : 0);
+                const sH = hFor(m.study);
+                const pH = hFor(m.play);
+                const rH = hFor(m.rest);
+                const bH = hFor(m.hole);
+                return `
+                  <div class="stack" style="align-items:center; gap:5px" title="${idx + 1}月：學習 ${m.study} / 玩樂 ${m.play} / 休息 ${m.rest} / 黑洞 ${m.hole}${m.focusRate !== null ? `・專注率 ${m.focusRate}%` : ''}">
+                    <div style="height:90px; display:flex; flex-direction:column; justify-content:flex-end; align-items:center; gap:2px; width:100%">
+                      ${
+                        tot === 0
+                          ? '<div style="width:100%; max-width:16px; height:4px; background:var(--subtle); border-radius:4px"></div>'
+                          : `
+                            ${bH > 0 ? `<div style="width:100%; max-width:16px; height:${bH}px; background:var(--hole); border-radius:3px"></div>` : ''}
+                            ${rH > 0 ? `<div style="width:100%; max-width:16px; height:${rH}px; background:var(--rest); border-radius:3px"></div>` : ''}
+                            ${pH > 0 ? `<div style="width:100%; max-width:16px; height:${pH}px; background:var(--play); border-radius:3px"></div>` : ''}
+                            ${sH > 0 ? `<div style="width:100%; max-width:16px; height:${sH}px; background:var(--study); border-radius:3px"></div>` : ''}
+                          `
+                      }
+                    </div>
+                    <span class="muted" style="font-size:0.7rem">${idx + 1}</span>
                   </div>
-                  <span class="muted" style="font-size:0.7rem">${idx + 1}</span>
-                </div>
-              `;
-            })
-            .join('')}
+                `;
+              })
+              .join('')}
+          </div>
         </div>
       </section>
     `;
   }
 
-  // Game Mode Wishlist Shop
-  let rewardShopHtml = '';
-  if (appState.settings.style === 'game') {
-    const { available } = computeRewardBalance(appState);
-    rewardShopHtml = `
-      <section class="card stack">
-        <div class="row">
-          <div>
-            <div class="text-base font-bold">🎁 個人心願獎勵商店（遊戲模式）</div>
-            <div class="text-xs muted">累積學習金幣，幫自己兌換無罪惡感獎勵</div>
-          </div>
-          <span class="tag" style="color:var(--study)">可用 ${available} 枚</span>
-        </div>
-        <div class="stack" style="gap:8px">
-          ${appState.rewards
-            .map((r) => {
-              const canRedeem = available >= r.cost;
-              return `
-                <div class="menu-card" style="cursor:default">
-                  <div style="min-width:0">
-                    <div class="text-sm font-bold">${esc(r.title)}</div>
-                    <div class="text-xs muted">需要 ${r.cost} 枚學習金幣 ${r.redeemed > 0 ? `• 已兌換 ${r.redeemed} 次` : ''}</div>
-                  </div>
-                  <div class="row" style="gap:6px">
-                    <button data-action="redeem-reward" data-id="${esc(r.id)}" class="btn ${canRedeem ? 'btn-primary' : 'btn-subtle'}" style="padding:7px 12px; font-size:0.82rem" ${canRedeem ? '' : 'disabled'}>
-                      ${canRedeem ? '兌換' : `差 ${+(r.cost - available).toFixed(1)} 枚`}
-                    </button>
-                    <button data-action="delete-reward" data-id="${esc(r.id)}" class="text-xs muted" style="padding:4px">✕</button>
-                  </div>
-                </div>
-              `;
-            })
-            .join('')}
-        </div>
-        <button data-action="open-add-reward" class="btn btn-outline text-sm">＋ 自訂一個新獎勵</button>
-      </section>
-    `;
-  }
+  const radarCardHtml = buildSubjectRadarHtml(report.radarSubjects || []);
 
   main.innerHTML = `
     <div class="setting-row" style="padding:0 2px">
@@ -1182,6 +1326,8 @@ function renderReport(main) {
 
     ${visualCardHtml}
 
+    ${radarCardHtml}
+
     <!-- Study Flow Breakdown -->
     <section class="card stack">
       <div class="text-base font-bold">學習金幣流向（看見時間都去哪了）</div>
@@ -1221,8 +1367,6 @@ function renderReport(main) {
         )
         .join('')}
     </section>
-
-    ${rewardShopHtml}
 
     <!-- Mood Vault History Entry -->
     <section class="card card-compact setting-row">
@@ -1541,13 +1685,13 @@ function renderSettings(main) {
           ? `
             <div class="divider"></div>
             <div class="stack" style="gap:8px">
-              <div class="text-sm font-bold">⚔️ 升級段位路線</div>
-              <div class="segmented" style="width:100%">
+              <div class="text-sm font-bold">⚔️ 升級段位路線（破 12 階後無限覺醒 ★）</div>
+              <div class="track-grid">
                 ${Object.values(RANK_TRACKS)
                   .map(
                     (tr) => `
-                    <button data-action="set-rank-track" data-track="${tr.id}" class="${(s.rankTrack || 'slayer') === tr.id ? 'active' : ''}">
-                      ${tr.label.split(' ')[0]} ${tr.label.split(' ')[1].slice(0, 4)}
+                    <button data-action="set-rank-track" data-track="${tr.id}" class="track-btn ${(s.rankTrack || 'slayer') === tr.id ? 'active' : ''}">
+                      ${esc(tr.label.replace(/線$/, ''))}
                     </button>
                   `
                   )
@@ -1865,12 +2009,12 @@ function openGamifyModal() {
         </div>
         <div class="xp-bar"><div class="xp-bar-fill" style="width:${prog.progressPct}%"></div></div>
         <div class="text-xs muted">再完成 <strong style="color:var(--text)">${prog.coinsToNext} 枚</strong> 學習金幣即可升級 Lv.${prog.level + 1}！（只獎努力過程、絕不扣等）</div>
-        <div class="segmented" style="width:100%">
+        <div class="track-grid">
           ${Object.values(RANK_TRACKS)
             .map(
               (tr) => `
-              <button data-action="gamify-set-track" data-track="${tr.id}" class="${trackId === tr.id ? 'active' : ''}">
-                ${tr.label.split(' ')[0]} ${tr.label.split(' ')[1].slice(0, 4)}
+              <button data-action="gamify-set-track" data-track="${tr.id}" class="track-btn ${trackId === tr.id ? 'active' : ''}">
+                ${esc(tr.label.replace(/線$/, ''))}
               </button>
             `
             )
@@ -2487,17 +2631,19 @@ function renderVaultUnlockedModal() {
           <button data-action="vault-shift-month" data-delta="1" class="btn-icon">›</button>
         </div>
         <div class="cal-grid">
-          ${MON_FIRST_LABELS.map((l) => `<div class="cal-head">${l}</div>`).join('')}
+          ${MON_FIRST_LABELS.map((l, i) => `<div class="cal-head ${i >= 5 ? 'is-weekend' : ''}">${l}</div>`).join('')}
           ${cells
             .map((key) => {
               if (!key) return '<div class="cal-day empty"></div>';
               const dNum = parseDateKey(key).getDate();
+              const dayTag = getCalendarDayTag(key);
               const ent = allEntries[key];
               const m = ent ? getMoodMeta(ent.mood) : null;
               return `
-                <button data-action="vault-pick-day" data-key="${key}" class="cal-day ${key === vaultPreviewDateKey ? 'selected' : ''}" style="min-height:46px">
+                <button data-action="vault-pick-day" data-key="${key}" title="${esc(dayTag.fullName || key)}"
+                  class="cal-day ${key === vaultPreviewDateKey ? 'selected' : ''} ${dayTag.isRedDay ? 'is-holiday' : ''}" style="min-height:46px">
                   <span class="cal-day-num">${dNum}</span>
-                  <span class="cal-day-meta">${m ? m.icon : '&nbsp;'}</span>
+                  <span class="cal-day-meta">${m ? m.icon : dayTag.isNationalHoliday ? `<span style="color:var(--holiday)">${esc(dayTag.shortLabel.slice(0, 2))}</span>` : '&nbsp;'}</span>
                 </button>
               `;
             })
@@ -2739,14 +2885,16 @@ function renderAddSheet() {
     const stuckBannerHtml = recentStuck.length
       ? `
         <div class="card-compact stack" style="background:var(--bg); border:1px solid color-mix(in srgb, var(--study) 45%, var(--border)); gap:6px">
-          <div class="text-xs font-bold" style="color:var(--study)">🩹 近期標記卡關，要花 15 分鐘回頭補洞嗎？</div>
+          <div class="text-xs font-bold" style="color:var(--study)">🩹 卡關補洞 ＆ 7 天記憶曲線回顧（15 分鐘就搞定）</div>
           ${recentStuck
             .map(
               (st) => `
               <div class="row" style="gap:6px">
-                <span class="text-xs" style="min-width:0; flex:1; word-break:break-word">${st.subjectIcon} ${esc(st.subjectName)}：${esc(st.title)}</span>
-                <button data-action="add-stuck-review" data-date="${esc(st.dateKey)}" data-tid="${esc(st.taskId)}" class="pill pill-subtle" style="padding:4px 8px; color:var(--study)">＋0.5枚</button>
-                <button data-action="dismiss-stuck-review" data-date="${esc(st.dateKey)}" data-tid="${esc(st.taskId)}" class="text-xs muted" style="padding:4px">略過</button>
+                <span class="text-xs" style="min-width:0; flex:1; word-break:break-word">
+                  ${st.reviewType === 'week' ? '<strong style="color:var(--play)">[7天回顧]</strong> ' : ''}${st.subjectIcon} ${esc(st.subjectName)}：${esc(st.title)}
+                </span>
+                <button data-action="add-stuck-review" data-date="${esc(st.dateKey)}" data-tid="${esc(st.taskId)}" data-rtype="${esc(st.reviewType || 'recent')}" class="pill pill-subtle" style="padding:4px 8px; color:var(--study)">＋0.5枚</button>
+                <button data-action="dismiss-stuck-review" data-date="${esc(st.dateKey)}" data-tid="${esc(st.taskId)}" data-rtype="${esc(st.reviewType || 'recent')}" class="text-xs muted" style="padding:4px">略過</button>
               </div>
             `
             )
@@ -3857,12 +4005,15 @@ document.addEventListener('click', async (e) => {
       const srcDay = appState.days?.[btn.dataset.date];
       const srcTask = srcDay?.tasks?.find((t) => t.id === btn.dataset.tid);
       if (!srcTask) return;
-      srcTask.stuckDismissed = true;
+      const isWeek = btn.dataset.rtype === 'week';
+      if (isWeek) srcTask.weekReviewDismissed = true;
+      else srcTask.stuckDismissed = true;
+      const prefix = isWeek ? '🔁 7天回顧：' : '🩹 回頭補洞：';
       addTaskToCurrentDay({
         type: 'study',
         subjectId: srcTask.subjectId || 'other',
         cramSub: '',
-        title: `🩹 回頭補洞：${srcTask.title.replace(/^🩹 回頭補洞：/, '')}`.slice(0, 56),
+        title: `${prefix}${srcTask.title.replace(/^(🩹 回頭補洞：|🔁 7天回顧：)/, '')}`.slice(0, 56),
         coins: 0.5,
         countsExam: srcTask.subjectId !== 'cram_hw'
       });
@@ -3873,7 +4024,8 @@ document.addEventListener('click', async (e) => {
       const srcDay = appState.days?.[btn.dataset.date];
       const srcTask = srcDay?.tasks?.find((t) => t.id === btn.dataset.tid);
       if (srcTask) {
-        srcTask.stuckDismissed = true;
+        if (btn.dataset.rtype === 'week') srcTask.weekReviewDismissed = true;
+        else srcTask.stuckDismissed = true;
         storage.saveState(appState);
         renderAddSheet();
       }
