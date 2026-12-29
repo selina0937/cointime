@@ -1488,3 +1488,498 @@ button {
   from { transform: translateY(24px); opacity: 0.6; }
   to { transform: translateY(0); opacity: 1; }
 }
+
+/* ---------- v4.2 Quick Year/Month Picker ---------- */
+.ym-trigger-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 11px;
+  border-radius: 999px;
+  background-color: var(--subtle);
+  border: 1px solid var(--border);
+  font-size: 0.95rem;
+  font-weight: 800;
+  color: var(--text);
+  touch-action: manipulation;
+  transition: border-color 140ms ease, background-color 140ms ease;
+}
+
+.ym-trigger-btn:hover,
+.ym-trigger-btn.open {
+  border-color: var(--study);
+}
+
+.ym-picker-panel {
+  background-color: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  animation: fadeIn 140ms ease;
+}
+
+.ym-month-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 6px;
+}
+
+.ym-month-btn {
+  padding: 8px 4px;
+  border-radius: 10px;
+  font-size: 0.85rem;
+  font-weight: 700;
+  background-color: var(--card);
+  border: 1px solid var(--border);
+  color: var(--text);
+  touch-action: manipulation;
+}
+
+.ym-month-btn.active {
+  background-color: var(--study);
+  border-color: var(--study);
+  color: var(--study-ink);
+}
+
+/* ---------- v4.2 Companion Avatar & Dual-Track Passbook Pill ---------- */
+.companion-mini-avatar {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  overflow: hidden;
+  border: 2px solid var(--study);
+  background-color: var(--bg);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  position: relative;
+}
+
+.companion-mini-avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center top;
+  display: block;
+}
+
+.companion-mini-avatar.is-ssr {
+  border-color: #F59E0B;
+  box-shadow: 0 0 0 2px rgba(245, 158, 11, 0.28), 0 0 12px rgba(245, 158, 11, 0.55);
+}
+
+.passbook-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  background-color: var(--subtle);
+  border: 1.5px solid color-mix(in srgb, var(--study) 55%, var(--border));
+  font-size: 0.78rem;
+  font-weight: 800;
+  color: var(--text);
+  touch-action: manipulation;
+  white-space: nowrap;
+}
+
+/* ---------- v4.2 Astral Collection Gallery ---------- */
+.col-tabs {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+  background-color: var(--bg);
+  padding: 4px;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+}
+
+.col-tab-btn {
+  padding: 8px 6px;
+  border-radius: 9px;
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: var(--muted);
+  text-align: center;
+  touch-action: manipulation;
+}
+
+.col-tab-btn.active {
+  background-color: var(--card);
+  color: var(--text);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.16);
+}
+
+.col-hero-group {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  border-radius: 14px;
+  background-color: var(--bg);
+  border: 1px solid var(--border);
+}
+
+.col-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 7px;
+}
+
+.col-slot {
+  position: relative;
+  aspect-ratio: 3 / 4;
+  border-radius: 11px;
+  overflow: hidden;
+  border: 1.5px solid var(--border);
+  background-color: var(--card);
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  text-align: left;
+  padding: 0;
+  touch-action: manipulation;
+  transition: transform 140ms ease, border-color 140ms ease;
+}
+
+.col-slot:active {
+  transform: scale(0.97);
+}
+
+.col-slot img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center top;
+}
+
+.col-slot.locked img {
+  filter: brightness(0.18) saturate(0.25) contrast(1.25);
+  transform: scale(1.03);
+}
+
+.col-slot.rarity-N.owned { border-color: #94A3B8; }
+.col-slot.rarity-R.owned { border-color: #38BDF8; }
+.col-slot.rarity-SR.owned { border-color: #A855F7; box-shadow: 0 0 10px rgba(168, 85, 247, 0.25); }
+.col-slot.rarity-SSR.owned { border-color: #F59E0B; box-shadow: 0 0 12px rgba(245, 158, 11, 0.42); }
+
+.col-slot-sealed {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  padding: 6px 4px 26px;
+  text-align: center;
+}
+
+.col-slot-seal-icon {
+  font-size: 1.35rem;
+  opacity: 0.72;
+  filter: drop-shadow(0 2px 6px rgba(0, 0, 0, 0.4));
+}
+
+.col-slot-seal-text {
+  font-size: 0.62rem;
+  font-weight: 700;
+  color: rgba(255, 255, 255, 0.72);
+  letter-spacing: 0.02em;
+}
+
+.col-slot-badge {
+  position: absolute;
+  top: 4px;
+  left: 4px;
+  padding: 1px 5px;
+  border-radius: 6px;
+  font-size: 0.62rem;
+  font-weight: 900;
+  color: #0B101B;
+  z-index: 2;
+}
+
+.col-slot-equipped {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--study);
+  color: var(--study-ink);
+  font-size: 0.65rem;
+  font-weight: 900;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 2;
+}
+
+.col-slot-footer {
+  position: relative;
+  z-index: 2;
+  padding: 16px 5px 5px;
+  background: linear-gradient(180deg, rgba(9, 13, 22, 0) 0%, rgba(9, 13, 22, 0.88) 65%);
+  color: #F8FAFC;
+  width: 100%;
+}
+
+.col-slot-name {
+  font-size: 0.64rem;
+  font-weight: 700;
+  line-height: 1.2;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.col-slot-sub {
+  font-size: 0.6rem;
+  color: rgba(226, 232, 240, 0.85);
+}
+
+/* ---------- Blind Box Stage ---------- */
+.blindbox-stage {
+  border-radius: 18px;
+  padding: 20px 16px;
+  background: radial-gradient(circle at 50% 25%, rgba(168, 85, 247, 0.24), rgba(15, 23, 42, 0.92) 72%);
+  border: 1.5px solid color-mix(in srgb, var(--study) 55%, var(--border));
+  color: #F8FAFC;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  text-align: center;
+}
+
+.blindbox-cube {
+  width: 96px;
+  height: 96px;
+  border-radius: 24px;
+  background: linear-gradient(145deg, #312E81 0%, #6D28D9 48%, #F59E0B 100%);
+  box-shadow: 0 12px 30px rgba(109, 40, 217, 0.45), inset 0 0 18px rgba(255, 255, 255, 0.35);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 2.8rem;
+  animation: softFloat 2.8s ease-in-out infinite;
+}
+
+@keyframes softFloat {
+  0%, 100% { transform: translateY(0px); }
+  50% { transform: translateY(-6px); }
+}
+
+/* ---------- 3D Holographic Card Viewer ---------- */
+.holo-stage {
+  position: relative;
+  width: 100%;
+  max-width: 290px;
+  aspect-ratio: 3 / 4;
+  margin: 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  touch-action: none;
+  user-select: none;
+}
+
+.holo-card {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  border-radius: 20px;
+  overflow: hidden;
+  border: 3px solid #94A3B8;
+  background-color: #0B101B;
+  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.45);
+  transition: transform 140ms ease-out;
+  transform-style: preserve-3d;
+  cursor: pointer;
+}
+
+.holo-card.rarity-R { border-color: #38BDF8; box-shadow: 0 18px 40px rgba(56, 189, 248, 0.3); }
+.holo-card.rarity-SR { border-color: #A855F7; box-shadow: 0 18px 42px rgba(168, 85, 247, 0.42); }
+.holo-card.rarity-SSR {
+  border-color: #F59E0B;
+  animation: ssrBorderGlow 2.6s ease-in-out infinite;
+}
+
+@keyframes ssrBorderGlow {
+  0%, 100% { box-shadow: 0 16px 40px rgba(245, 158, 11, 0.48), 0 0 0 2px rgba(253, 224, 71, 0.45); }
+  50% { box-shadow: 0 20px 52px rgba(56, 189, 248, 0.52), 0 0 0 3px rgba(245, 158, 11, 0.85); }
+}
+
+.holo-card img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center top;
+  display: block;
+}
+
+.holo-glare {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  mix-blend-mode: overlay;
+  opacity: 0;
+  transition: opacity 180ms ease;
+}
+
+.holo-card.rarity-SSR .holo-glare {
+  background: linear-gradient(125deg, rgba(253, 224, 71, 0.25) 0%, rgba(56, 189, 248, 0.22) 45%, rgba(232, 121, 249, 0.25) 100%);
+  opacity: 0.35;
+}
+
+.holo-fx-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 4;
+}
+
+.holo-quote-bubble {
+  position: absolute;
+  left: 12px;
+  right: 12px;
+  bottom: 72px;
+  padding: 9px 12px;
+  border-radius: 12px;
+  background: rgba(9, 13, 22, 0.86);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  color: #F8FAFC;
+  font-size: 0.82rem;
+  font-weight: 700;
+  line-height: 1.45;
+  text-align: center;
+  pointer-events: none;
+  z-index: 5;
+  opacity: 0;
+  transform: translateY(8px);
+  transition: opacity 180ms ease, transform 180ms ease;
+}
+
+.holo-quote-bubble.show {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+.holo-card-plate {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  padding: 24px 14px 12px;
+  background: linear-gradient(180deg, rgba(9, 13, 22, 0) 0%, rgba(9, 13, 22, 0.92) 60%);
+  color: #F8FAFC;
+  z-index: 3;
+  pointer-events: none;
+}
+
+/* ---------- Ledger & Reset Options ---------- */
+.ledger-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 9px 11px;
+  border-radius: 12px;
+  background-color: var(--bg);
+  border: 1px solid var(--border);
+}
+
+.reset-option-card {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 12px;
+  border-radius: 14px;
+  background-color: var(--bg);
+  border: 1.5px solid var(--border);
+  text-align: left;
+  width: 100%;
+  touch-action: manipulation;
+  transition: border-color 140ms ease;
+}
+
+.reset-option-card:hover {
+  border-color: var(--study);
+}
+
+/* ---------- Focus Timer Companion Study Card & Clap Celebration ---------- */
+.timer-companion-card {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 14px;
+  border-radius: 16px;
+  background-color: var(--card);
+  border: 1.5px solid color-mix(in srgb, var(--study) 45%, var(--border));
+  width: 100%;
+  max-width: 380px;
+  text-align: left;
+}
+
+.timer-companion-thumb {
+  width: 56px;
+  height: 56px;
+  border-radius: 14px;
+  overflow: hidden;
+  border: 2px solid var(--study);
+  background-color: var(--bg);
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  animation: softBreath 3.2s ease-in-out infinite;
+}
+
+.timer-companion-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center top;
+}
+
+@keyframes softBreath {
+  0%, 100% { transform: scale(1); box-shadow: 0 0 0 0 rgba(229, 174, 68, 0.25); }
+  50% { transform: scale(1.03); box-shadow: 0 0 0 6px rgba(229, 174, 68, 0); }
+}
+
+.timer-clap-avatar {
+  width: 112px;
+  height: 112px;
+  border-radius: 26px;
+  overflow: hidden;
+  border: 3px solid var(--study);
+  box-shadow: 0 12px 32px rgba(245, 158, 11, 0.4);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background-color: var(--card);
+  animation: clapBounce 900ms ease-in-out infinite;
+}
+
+.timer-clap-avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center top;
+}
+
+@keyframes clapBounce {
+  0%, 100% { transform: translateY(0) scale(1); }
+  40% { transform: translateY(-8px) scale(1.05); }
+  65% { transform: translateY(-2px) scale(0.98); }
+}

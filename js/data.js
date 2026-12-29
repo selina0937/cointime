@@ -346,7 +346,8 @@ export function createDefaultState() {
       fontSize: 'normal', // 'normal' (16px) | 'large' (18px) | 'xlarge' (20px)
       nickname: '',
       style: 'minimal', // 'minimal' | 'game'
-      rankTrack: 'slayer', // 'slayer' | 'arena' | 'master'
+      rankTrack: 'slayer', // 'slayer' | 'arena' | 'master' | 'hunter'
+      hardcoreTimerMode: false, // 🛡️ 選配硬核自律模式：僅承認專注計時完成的任務發放存摺金幣
       cheerQuotes: ['燃燒心靈吧！撐過這 15 分鐘就超帥！'],
       unlockRule: false,
       unlockRatio: 2,
@@ -397,6 +398,16 @@ export function createDefaultState() {
       hint: '',
       entries: {},
       archivedBooks: []
+    },
+    collection: {
+      owned: {},
+      equippedCardId: null,
+      pullCount: 0,
+      pitySr: 0,
+      pitySsr: 0,
+      spentCoins: 0,
+      refundCoins: 0,
+      ledger: []
     }
   };
 }

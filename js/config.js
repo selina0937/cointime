@@ -13,13 +13,24 @@ export const FIREBASE_CONFIG = {
   measurementId: "G-CGXQ4K2QKN"
 };
 
-export const APP_VERSION = 'v4.1';
+export const APP_VERSION = 'v4.2';
 export const APP_RELEASE_DATE = '2026-12-29';
 export const FEEDBACK_FORM_URL = 'https://forms.gle/1crAa3U2spGK8FBDA';
 export const COPYRIGHT_OWNER = 'ARK';
 export const COPYRIGHT_TEXT = '© 2026 CoinTime（金幣時間）· ARK. All rights reserved.';
 
 export const RELEASE_NOTES = [
+  {
+    version: 'v4.2',
+    date: '2026-12-29',
+    items: [
+      '全新「✨ 星穹收藏館（Season 1《星穹覺醒錄》）」：6 大原創主角 × 4 階高階收藏卡（24 格展示櫃、3D 全息傾斜閃卡、SSR 常駐動態粒子、台灣諧音梗台詞），採圖片解耦架構可持續分批上新',
+      '雙軌金幣存摺＆優雅防洗幣護欄：生涯累計永不扣減；存摺每日上限 14 枚、淨值公式防重複勾選洗幣、未來不可提前打卡、3 天補登護欄，並新增「🛡️ 硬核自律模式」與「🔄 三段式彈性重置（支援僅重置今日）」',
+      '陪讀夥伴 × 專注計時器升級：倒數中顯示書桌陪讀小圖，完整倒數達標觸發「👏 拍拍手慶祝＋⚡ 專注認證加碼金幣」',
+      '全稀有度（N / R / SR / SSR）已解鎖皆支援一鍵匯出「📱 iPhone 鎖屏桌布（純淨／紀念編號）」與「🃏 300 DPI 實體閃卡／7-11 ibon 4×6 兩張合印檔」',
+      '全站月曆（計畫月曆總覽、戰報月曆、心情樹洞月曆）升級一按快選「年／月」跳轉，免逐月左右滑動'
+    ]
+  },
   {
     version: 'v4.1',
     date: '2026-12-29',

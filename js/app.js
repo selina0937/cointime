@@ -60,6 +60,30 @@ import {
   pickRandomCheerQuote
 } from './gamify.js';
 import { moodVault, MOOD_OPTIONS, getMoodMeta } from './vault.js';
+import {
+  PASSBOOK_DAILY_CAP,
+  BLIND_BOX_COST,
+  DUPLICATE_REFUND,
+  PITY_SR_LIMIT,
+  PITY_SSR_LIMIT,
+  RARITY_META,
+  SEASON1_HEROES,
+  SEASON1_CARDS,
+  ensureCollection,
+  getHeroById,
+  getCardById,
+  getDirectCost,
+  getEquippedCompanion,
+  checkTaskCompletionAllowed,
+  computePassbookState,
+  performBlindBoxPull,
+  performDirectCardBuy,
+  resetUserData,
+  exportCardWallpaper,
+  exportPrintableCard,
+  mountHoloCardViewer,
+  unmountHoloCardViewer
+} from './cards.js';
 import { storage } from './storage.js';
 import { FocusTimer, formatClock } from './timer.js';
 
@@ -91,6 +115,41 @@ let sheetCountsExam = false;
 // Active Focus Timer context
 let activeTimerTaskId = null;
 let activeTimerFinishedHalf = false;
+let activeTimerCelebration = null;
+
+// v4.2 Quick Year/Month Picker state
+const ymPickerOpen = { cal: false, report: false, vault: false };
+const ymPickerYear = {
+  cal: new Date().getFullYear(),
+  report: new Date().getFullYear(),
+  vault: new Date().getFullYear()
+};
+
+// v4.2 Astral Collection Gallery & Reset state
+let collectionTab = 'gacha'; // 'gacha' | 'gallery' | 'ledger'
+let collectionInspectCardId = null;
+let collectionLastPull = null;
+let pendingResetMode = null;
+
+function renderYearMonthPickerHtml(scope, activeYear, activeMonthIdx) {
+  if (!ymPickerOpen[scope]) return '';
+  const viewYear = ymPickerYear[scope] || activeYear;
+  return `
+    <div class="ym-picker-panel">
+      <div class="row">
+        <button data-action="ym-shift-year" data-scope="${scope}" data-delta="-1" class="btn-icon" aria-label="前一年">‹</button>
+        <span class="text-sm font-bold">${viewYear} 年（快選月份）</span>
+        <button data-action="ym-shift-year" data-scope="${scope}" data-delta="1" class="btn-icon" aria-label="下一年">›</button>
+      </div>
+      <div class="ym-month-grid">
+        ${Array.from({ length: 12 }, (_, m) => {
+          const isCur = viewYear === activeYear && m === activeMonthIdx;
+          return `<button data-action="ym-pick-month" data-scope="${scope}" data-year="${viewYear}" data-month="${m}" class="ym-month-btn ${isCur ? 'active' : ''}">${m + 1} 月</button>`;
+        }).join('')}
+      </div>
+    </div>
+  `;
+}
 
 // Mood Vault UI state
 let vaultActiveTab = 'write'; // 'write' | 'month' | 'year' | 'backup'
@@ -577,25 +636,41 @@ function renderToday(main) {
 
   let gameBanner = '';
   if (style === 'game') {
-    const { totalEarned } = computeRewardBalance(appState);
+    const pb = computePassbookState(appState);
+    const totalEarned = pb.lifetimeStudyCoins;
     const prog = computeLevelProgress(totalEarned, appState.settings.rankTrack || 'slayer');
+    const comp = getEquippedCompanion(appState);
+    const compAvatarHtml = comp
+      ? `<button data-action="open-collection" data-tab="gallery" class="companion-mini-avatar ${comp.card.rarity === 'SSR' ? 'is-ssr' : ''}" title="陪讀夥伴：${esc(comp.card.name)}">
+           <img src="${esc(comp.card.image)}" alt="${esc(comp.card.name)}" />
+         </button>`
+      : `<button data-action="open-collection" data-tab="gacha" class="companion-mini-avatar" title="開啟星穹收藏館">✨</button>`;
     gameBanner = `
       <section class="card card-compact stack" style="gap:8px">
-        <div class="row">
-          <div class="row-wrap" style="gap:6px">
-            <span class="font-bold text-sm" style="color:var(--study)">${prog.coinTier.icon} Lv.${prog.level} ${esc(prog.rankTitle)}</span>
-            <span class="tag" style="color:var(--study)">🔥 連勝 ${streak} 天</span>
+        <div class="row" style="gap:8px">
+          <div class="row" style="gap:8px; min-width:0; flex:1">
+            ${compAvatarHtml}
+            <div class="row-wrap" style="gap:5px; min-width:0">
+              <span class="font-bold text-sm" style="color:var(--study)">${prog.coinTier.icon} Lv.${prog.level} ${esc(prog.rankTitle)}</span>
+              <span class="tag" style="color:var(--study)">🔥 ${streak}天</span>
+              ${appState.settings.hardcoreTimerMode ? '<span class="tag" style="color:var(--rest)">🛡️ 硬核自律者</span>' : ''}
+            </div>
           </div>
-          <div class="row" style="gap:6px">
-            <button data-action="open-gamify-modal" class="pill pill-subtle" style="padding:4px 9px">🎁 圖鑑</button>
-            <button data-action="switch-tab" data-tab="report" class="tag" style="color:var(--study)">累計 ${totalEarned}</button>
+          <div class="row" style="gap:5px; flex-shrink:0">
+            <button data-action="open-collection" data-tab="gacha" class="passbook-pill" title="開啟星穹收藏館與金幣存摺">
+              <span>💰 存摺 ${pb.available}</span>
+              <span>🎁</span>
+            </button>
           </div>
         </div>
         <div class="stack" style="gap:4px">
           <div class="xp-bar"><div class="xp-bar-fill" style="width:${prog.progressPct}%"></div></div>
           <div class="row text-xs muted">
-            <span>${prog.coinTier.name}・累計 ${prog.earned} 枚學習金幣</span>
-            <span>再賺 <strong style="color:var(--text)">${prog.coinsToNext}</strong> 枚升 Lv.${prog.level + 1}</span>
+            <span>🏆 累計 ${prog.earned} 枚・收藏 ${pb.ownedCount}/${pb.totalCards}</span>
+            <div class="row" style="gap:8px">
+              <button data-action="open-gamify-modal" class="text-xs font-semibold" style="color:var(--muted)">🏅 成就</button>
+              <span>再賺 <strong style="color:var(--text)">${prog.coinsToNext}</strong> 升 Lv.${prog.level + 1}</span>
+            </div>
           </div>
         </div>
       </section>
@@ -656,6 +731,7 @@ function renderToday(main) {
                   <div class="row-wrap" style="gap:6px">
                     <span class="text-sm font-bold" style="color:${colorVar}">${esc(getTaskLabel(t))}</span>
                     <span class="tag">${coinText}</span>
+                    ${t.timerCertified ? '<span class="tag" style="color:var(--rest)">⚡ 專注認證</span>' : ''}
                     ${t.subjectId === 'cram_hw' && !t.countsExam ? '<span class="tag muted">課外不混段考</span>' : ''}
                   </div>
                   <div class="task-title text-base font-semibold" style="margin-top:6px; word-break:break-word">
@@ -851,12 +927,16 @@ function renderCalendarModal() {
       <!-- Month Nav -->
       <div class="row">
         <button data-action="cal-shift-month" data-delta="-1" class="btn-icon" aria-label="上個月">‹</button>
-        <div class="text-base font-bold">${year} 年 ${monthIdx + 1} 月</div>
+        <button data-action="ym-toggle" data-scope="cal" class="ym-trigger-btn ${ymPickerOpen.cal ? 'open' : ''}">
+          <span>${year} 年 ${monthIdx + 1} 月</span>
+          <span class="text-xs muted">▾</span>
+        </button>
         <div class="row" style="gap:6px">
           <button data-action="cal-go-today" class="pill pill-subtle">回今天</button>
           <button data-action="cal-shift-month" data-delta="1" class="btn-icon" aria-label="下個月">›</button>
         </div>
       </div>
+      ${renderYearMonthPickerHtml('cal', year, monthIdx)}
 
       <!-- Calendar Grid -->
       <div class="cal-grid">
@@ -1260,16 +1340,26 @@ function renderReport(main) {
     </div>
 
     <!-- Period Navigator -->
-    <section class="card card-compact row">
-      <button data-action="report-shift" data-delta="-1" class="btn-icon" aria-label="上一期">‹</button>
-      <div class="stack" style="align-items:center; gap:2px; text-align:center">
-        <div class="text-sm font-bold">${esc(report.titleLabel)}</div>
-        <div class="text-xs muted">本期共記錄 ${grandTotal} 枚金幣</div>
+    <section class="card card-compact stack" style="gap:8px">
+      <div class="row">
+        <button data-action="report-shift" data-delta="-1" class="btn-icon" aria-label="上一期">‹</button>
+        <div class="stack" style="align-items:center; gap:2px; text-align:center">
+          ${
+            reportPeriod === 'month'
+              ? `<button data-action="ym-toggle" data-scope="report" class="ym-trigger-btn ${ymPickerOpen.report ? 'open' : ''}">
+                   <span>${esc(report.titleLabel)}</span>
+                   <span class="text-xs muted">▾</span>
+                 </button>`
+              : `<div class="text-sm font-bold">${esc(report.titleLabel)}</div>`
+          }
+          <div class="text-xs muted">本期共記錄 ${grandTotal} 枚金幣</div>
+        </div>
+        <div class="row" style="gap:5px">
+          <button data-action="report-reset-now" class="pill pill-subtle" style="padding:5px 9px">本期</button>
+          <button data-action="report-shift" data-delta="1" class="btn-icon" aria-label="下一期">›</button>
+        </div>
       </div>
-      <div class="row" style="gap:5px">
-        <button data-action="report-reset-now" class="pill pill-subtle" style="padding:5px 9px">本期</button>
-        <button data-action="report-shift" data-delta="1" class="btn-icon" aria-label="下一期">›</button>
-      </div>
+      ${reportPeriod === 'month' ? renderYearMonthPickerHtml('report', parseDateKey(reportAnchorKey).getFullYear(), parseDateKey(reportAnchorKey).getMonth()) : ''}
     </section>
 
     <!-- Local Smart Coach Card -->
@@ -1367,6 +1457,23 @@ function renderReport(main) {
         )
         .join('')}
     </section>
+
+    ${
+      appState.settings.style === 'game'
+        ? (() => {
+            const pb = computePassbookState(appState);
+            return `
+              <section class="card card-compact setting-row" style="border-color:color-mix(in srgb, var(--study) 45%, var(--border))">
+                <div class="setting-copy">
+                  <div class="text-sm font-bold" style="color:var(--study)">✨ 星穹收藏館（已收集 ${pb.ownedCount} / ${pb.totalCards}）</div>
+                  <div class="text-xs muted">💰 金幣存摺可用 ${pb.available} 枚・盲盒召喚、3D 閃卡與桌布列印</div>
+                </div>
+                <button data-action="open-collection" data-tab="gallery" class="btn btn-primary text-xs" style="padding:8px 13px">🏛️ 逛展示櫃</button>
+              </section>
+            `;
+          })()
+        : ''
+    }
 
     <!-- Mood Vault History Entry -->
     <section class="card card-compact setting-row">
@@ -1710,6 +1817,16 @@ function renderSettings(main) {
               </div>
               <textarea id="cheer-quotes-input" class="input" rows="3" placeholder="例：燃燒心靈吧！&#10;再撐 15 分鐘就能無罪惡感打電動！">${esc((s.cheerQuotes || []).join('\n'))}</textarea>
             </form>
+            <div class="divider"></div>
+            <div class="row">
+              <div style="min-width:0">
+                <div class="text-sm font-bold">🛡️ 硬核自律模式（選配挑戰）</div>
+                <div class="text-xs muted">開啟後僅「專注計時器完整跑完」的任務才發放存摺金幣，並獲得硬核自律者徽章</div>
+              </div>
+              <button data-action="toggle-setting" data-key="hardcoreTimerMode" class="switch ${s.hardcoreTimerMode ? 'on' : ''}" aria-label="切換硬核自律模式">
+                <span class="switch-knob"></span>
+              </button>
+            </div>
           `
           : ''
       }
@@ -1868,6 +1985,15 @@ function renderSettings(main) {
       </div>
     </section>
 
+    <!-- 3-Tier Flexible Reset -->
+    <section class="card setting-row">
+      <div class="setting-copy">
+        <div class="text-base font-bold">🔄 試玩歸零／重新開始</div>
+        <div class="text-xs muted">支援「僅重置今日」、僅重置收藏館，或清空試玩紀錄（加密樹洞獨立保護）</div>
+      </div>
+      <button data-action="open-reset-modal" class="btn btn-outline text-sm" style="padding:8px 13px">選擇重置</button>
+    </section>
+
     <!-- About, Version, Manual, Release Notes, Feedback & Copyright -->
     <section class="card stack" style="gap:12px">
       <div class="row">
@@ -1969,6 +2095,11 @@ function openAddSheet({ bonusHalf = false } = {}) {
 
 function closeModal() {
   clearPinPadState();
+  unmountHoloCardViewer();
+  collectionInspectCardId = null;
+  pendingResetMode = null;
+  ymPickerOpen.cal = false;
+  ymPickerOpen.vault = false;
   const root = document.getElementById('modal-root');
   if (root) {
     if (root.dataset.modalKind === 'vault' && moodVault.isUnlocked()) {
@@ -2627,9 +2758,13 @@ function renderVaultUnlockedModal() {
       <div class="stack" style="gap:10px">
         <div class="row">
           <button data-action="vault-shift-month" data-delta="-1" class="btn-icon">‹</button>
-          <span class="text-base font-bold">${y} 年 ${mIdx + 1} 月心情月曆</span>
+          <button data-action="ym-toggle" data-scope="vault" class="ym-trigger-btn ${ymPickerOpen.vault ? 'open' : ''}">
+            <span>${y} 年 ${mIdx + 1} 月心情月曆</span>
+            <span class="text-xs muted">▾</span>
+          </button>
           <button data-action="vault-shift-month" data-delta="1" class="btn-icon">›</button>
         </div>
+        ${renderYearMonthPickerHtml('vault', y, mIdx)}
         <div class="cal-grid">
           ${MON_FIRST_LABELS.map((l, i) => `<div class="cal-head ${i >= 5 ? 'is-weekend' : ''}">${l}</div>`).join('')}
           ${cells
@@ -3411,6 +3546,370 @@ function openAddRewardModal() {
   };
 }
 
+/* ---------- Modal: v4.2 Astral Collection Gallery (Gacha / 24-Slot / Ledger / 3D Holo / Exporters) ---------- */
+function openCollectionModal(tab = 'gacha', inspectCardId = null) {
+  collectionTab = tab || 'gacha';
+  collectionInspectCardId = inspectCardId;
+  collectionLastPull = null;
+  renderCollectionModal();
+  showModal({ top: false });
+}
+
+function renderCollectionModal() {
+  unmountHoloCardViewer();
+  const root = document.getElementById('modal-root');
+  root.dataset.modalKind = 'collection';
+  const col = ensureCollection(appState);
+  const pb = computePassbookState(appState);
+
+  // If inspecting a specific card in 3D Holo Viewer mode
+  if (collectionInspectCardId) {
+    const card = getCardById(collectionInspectCardId);
+    if (card) {
+      const hero = getHeroById(card.heroId);
+      const rMeta = RARITY_META[card.rarity] || RARITY_META.N;
+      const owned = col.owned[card.id] || null;
+      const isEquipped = col.equippedCardId === card.id;
+      const directCost = getDirectCost(card);
+
+      root.innerHTML = `
+        <div class="sheet" data-stop-close="1">
+          <div class="row" style="padding-bottom:8px; border-bottom:1px solid var(--border)">
+            <button data-action="col-back-gallery" class="pill pill-subtle">‹ 返回展示櫃</button>
+            <div class="text-sm font-bold">${rMeta.icon} ${esc(card.name)}</div>
+            <button data-action="close-modal" class="pill pill-subtle">關閉</button>
+          </div>
+
+          <div class="holo-stage" id="holo-viewer-stage">
+            <div class="holo-card rarity-${card.rarity}" style="${!owned && !card.ready ? `background:${hero.bgGrad}` : ''}">
+              ${
+                card.ready
+                  ? `<img src="${esc(card.image)}" alt="${esc(card.name)}" style="${owned ? '' : 'filter:brightness(0.18) saturate(0.25) contrast(1.2)'}" />`
+                  : `<div class="col-slot-sealed" style="padding-bottom:76px">
+                       <div style="font-size:3rem; opacity:0.85">${hero.icon}</div>
+                       <div class="text-sm font-bold" style="color:#F8FAFC">星穹封印・精雕製作中</div>
+                       <div class="text-xs" style="color:rgba(226,232,240,0.75); max-width:200px">${esc(card.styleLabel)}<br/>畫完上傳後自動亮燈解禁！</div>
+                     </div>`
+              }
+              <div class="holo-glare"></div>
+              <div class="col-slot-badge" style="top:12px; left:12px; font-size:0.78rem; padding:3px 9px; background:${rMeta.badgeBg}">
+                ${rMeta.short}${owned ? ` · ${'★'.repeat(owned.stars || 1)}` : ''}
+              </div>
+              <div class="holo-card-plate">
+                <div class="text-base font-bold">${esc(card.name)}</div>
+                <div class="text-xs" style="color:${rMeta.borderColor}">${esc(hero.name)} · ${esc(card.styleLabel)}${owned ? ` · ${esc(owned.serial)}` : ''}</div>
+              </div>
+            </div>
+            <canvas class="holo-fx-canvas"></canvas>
+            <div class="holo-quote-bubble">${esc(card.quote)}</div>
+          </div>
+
+          ${
+            owned
+              ? `
+                <div class="text-xs muted" style="text-align:center">
+                  ✨ 拖曳卡片體驗 3D 全息反光・點一下觸發專屬粒子特效與諧音台詞${card.rarity === 'SSR' ? '（SSR 常駐動態光流）' : ''}
+                </div>
+                <div class="stack" style="gap:8px">
+                  <button data-action="col-equip-card" data-id="${esc(card.id)}" class="btn ${isEquipped ? 'btn-subtle' : 'btn-primary'} text-sm" style="width:100%; padding:11px">
+                    ${isEquipped ? '✓ 目前已設為首頁＆計時器陪讀夥伴' : '⭐ 設為我的陪讀夥伴（首頁＋專注計時）'}
+                  </button>
+
+                  <div class="card-compact stack" style="background:var(--bg); border:1px solid var(--border); gap:8px">
+                    <div class="text-xs font-bold" style="color:var(--study)">📱 桌布下載 ＆ 🃏 7-11 實體閃卡輸出（全稀有度開放）</div>
+                    <div style="display:grid; grid-template-columns:1fr 1fr; gap:7px">
+                      <button data-action="col-export-wallpaper" data-id="${esc(card.id)}" data-signed="0" class="btn btn-subtle text-xs" style="padding:9px 6px">📱 鎖屏桌布（純淨）</button>
+                      <button data-action="col-export-wallpaper" data-id="${esc(card.id)}" data-signed="1" class="btn btn-subtle text-xs" style="padding:9px 6px">📱 鎖屏桌布（編號）</button>
+                      <button data-action="col-export-print" data-id="${esc(card.id)}" data-twoup="0" class="btn btn-outline text-xs" style="padding:9px 6px">🃏 單張閃卡 63×88</button>
+                      <button data-action="col-export-print" data-id="${esc(card.id)}" data-twoup="1" class="btn btn-outline text-xs" style="padding:9px 6px">🖨️ ibon 4×6 雙卡</button>
+                    </div>
+                  </div>
+                </div>
+              `
+              : card.ready
+              ? `
+                <div class="card-compact stack" style="background:var(--bg); border:1px solid var(--border); gap:8px; text-align:center">
+                  <div class="text-sm font-bold">尚未解鎖此收藏卡</div>
+                  <div class="text-xs muted">可透過 15 枚盲盒抽卡，或直接用存摺金幣兌換解鎖（解鎖後即可把玩 3D 閃卡、設為陪讀並下載桌布與實體卡）</div>
+                  <button data-action="col-buy-card" data-id="${esc(card.id)}" class="btn btn-primary text-sm" style="width:100%; padding:11px" ${pb.available < directCost ? 'disabled style="opacity:0.55; width:100%; padding:11px"' : ''}>
+                    💰 直接兌換解鎖（${directCost} 枚・目前存摺 ${pb.available} 枚）
+                  </button>
+                </div>
+              `
+              : `
+                <div class="card-compact stack" style="background:var(--bg); border:1px solid var(--border); gap:6px; text-align:center">
+                  <div class="text-sm font-bold" style="color:var(--study)">🔒 高階模型美術精雕中</div>
+                  <div class="text-xs muted">台詞預告：${esc(card.quote)}<br/>待圖片完成並上傳至 <code>assets/cards/</code> 後自動開放召喚與直購！</div>
+                </div>
+              `
+          }
+        </div>
+      `;
+
+      if (owned && card.ready) {
+        requestAnimationFrame(() => {
+          const stage = document.getElementById('holo-viewer-stage');
+          if (stage) mountHoloCardViewer(stage, card);
+        });
+      }
+      return;
+    }
+  }
+
+  let bodyHtml = '';
+  if (collectionTab === 'gacha') {
+    const canPull = pb.available >= BLIND_BOX_COST && pb.readyCount > 0;
+    const pullResultHtml = collectionLastPull
+      ? `
+        <div class="card-compact stack" style="background:var(--bg); border:2px solid ${RARITY_META[collectionLastPull.card.rarity].borderColor}; gap:8px; text-align:center">
+          <div class="row-wrap" style="justify-content:center; gap:6px">
+            <span class="tag" style="background:${RARITY_META[collectionLastPull.card.rarity].badgeBg}; color:#0B101B; font-weight:900">
+              ${RARITY_META[collectionLastPull.card.rarity].icon} ${collectionLastPull.card.rarity}
+            </span>
+            ${collectionLastPull.pityTriggered ? `<span class="tag" style="color:var(--study)">✨ ${esc(collectionLastPull.pityTriggered)}</span>` : ''}
+            ${
+              collectionLastPull.isDuplicate
+                ? `<span class="tag" style="color:var(--rest)">重複升星 ★${collectionLastPull.owned.stars}・退還 +${DUPLICATE_REFUND} 枚</span>`
+                : `<span class="tag" style="color:var(--study)">🎉 NEW 新解鎖！</span>`
+            }
+          </div>
+          <div style="width:168px; aspect-ratio:3/4; margin:0 auto; border-radius:14px; overflow:hidden; border:2px solid ${RARITY_META[collectionLastPull.card.rarity].borderColor}">
+            <img src="${esc(collectionLastPull.card.image)}" alt="${esc(collectionLastPull.card.name)}" style="width:100%; height:100%; object-fit:cover; object-position:center top" />
+          </div>
+          <div class="text-base font-bold">${esc(collectionLastPull.card.name)}</div>
+          <div class="text-xs muted">${esc(collectionLastPull.card.quote)}</div>
+          <button data-action="col-inspect-card" data-id="${esc(collectionLastPull.card.id)}" class="btn btn-primary text-xs" style="padding:9px 14px">
+            ✨ 把玩 3D 閃卡・設為陪讀／存桌布
+          </button>
+        </div>
+      `
+      : '';
+
+    bodyHtml = `
+      ${pullResultHtml}
+      <div class="blindbox-stage">
+        <div class="blindbox-cube">🎁</div>
+        <div>
+          <div class="text-base font-bold">Season 1《星穹覺醒錄》盲盒召喚</div>
+          <div class="text-xs" style="color:rgba(226,232,240,0.82); margin-top:4px">
+            目前已就位 ${pb.readyCount} / ${pb.totalCards} 款精品實圖（只從已就位實圖抽出，絕不抽到空白卡！）
+          </div>
+        </div>
+        <button data-action="col-pull-blindbox" class="btn btn-primary text-sm" style="width:100%; max-width:260px; padding:12px" ${canPull ? '' : 'disabled style="opacity:0.55; width:100%; max-width:260px; padding:12px"'}>
+          ✨ 消耗 ${BLIND_BOX_COST} 枚存摺金幣・開啟盲盒
+        </button>
+        <div class="row-wrap" style="justify-content:center; gap:8px; font-size:0.72rem; color:rgba(226,232,240,0.8)">
+          <span>🟣 距必中 SR+ 還差 <strong>${pb.pitySrLeft}</strong> 抽</span>
+          <span>•</span>
+          <span>🌟 距必中 SSR 還差 <strong>${pb.pitySsrLeft}</strong> 抽</span>
+        </div>
+        <div style="font-size:0.7rem; color:rgba(148,163,184,0.85)">
+          重複卡片自動升星（★1→★3）並退還 +${DUPLICATE_REFUND} 枚存摺幣 • 不想賭運氣也能去展示櫃直接兌換
+        </div>
+      </div>
+    `;
+  } else if (collectionTab === 'gallery') {
+    bodyHtml = `
+      <div class="text-xs muted">
+        已收集 <strong style="color:var(--study)">${pb.ownedCount} / ${pb.totalCards}</strong> 張（實圖已就位 ${pb.readyCount} 張，其餘畫完上傳即自動亮燈）。點擊任何卡片可把玩 3D 閃卡、直購兌換或輸出桌布／實體卡！
+      </div>
+      <div class="stack" style="gap:10px">
+        ${SEASON1_HEROES.map((hero) => {
+          const heroCards = SEASON1_CARDS.filter((c) => c.heroId === hero.id);
+          return `
+            <div class="col-hero-group">
+              <div class="row">
+                <div class="text-sm font-bold">${hero.icon} ${hero.no}. ${esc(hero.name)}</div>
+                <span class="text-xs muted">${esc(hero.title)}</span>
+              </div>
+              <div class="col-grid">
+                ${heroCards
+                  .map((c) => {
+                    const owned = col.owned[c.id];
+                    const rMeta = RARITY_META[c.rarity];
+                    const isEq = col.equippedCardId === c.id;
+                    const cost = getDirectCost(c);
+                    return `
+                      <button data-action="col-inspect-card" data-id="${esc(c.id)}"
+                        class="col-slot rarity-${c.rarity} ${owned ? 'owned' : c.ready ? 'locked' : 'unreleased'}"
+                        style="${!c.ready ? `background:${hero.bgGrad}` : ''}"
+                        title="${esc(c.name)}">
+                        ${
+                          c.ready
+                            ? `<img src="${esc(c.image)}" alt="${esc(c.name)}" loading="lazy" />`
+                            : `<div class="col-slot-sealed">
+                                 <span class="col-slot-seal-icon">${hero.icon}</span>
+                                 <span class="col-slot-seal-text">精雕中</span>
+                               </div>`
+                        }
+                        <span class="col-slot-badge" style="background:${rMeta.badgeBg}">${rMeta.short}</span>
+                        ${isEq ? '<span class="col-slot-equipped" title="目前陪讀夥伴">★</span>' : ''}
+                        <div class="col-slot-footer">
+                          <div class="col-slot-name">${esc(c.name.split('・')[0])}</div>
+                          <div class="col-slot-sub">
+                            ${owned ? '★'.repeat(owned.stars || 1) : c.ready ? `💰 ${cost}枚` : '敬請期待'}
+                          </div>
+                        </div>
+                      </button>
+                    `;
+                  })
+                  .join('')}
+              </div>
+            </div>
+          `;
+        }).join('')}
+      </div>
+    `;
+  } else {
+    // Ledger sub-tab
+    bodyHtml = `
+      <div class="palette-grid">
+        <div class="card-compact" style="background:var(--bg); border:1px solid var(--border)">
+          <div class="text-xs muted">🏆 生涯累計（永不扣減）</div>
+          <div class="text-lg font-bold" style="color:var(--study)">${pb.lifetimeStudyCoins} 枚</div>
+        </div>
+        <div class="card-compact" style="background:var(--bg); border:1px solid var(--border)">
+          <div class="text-xs muted">💰 存摺可用餘額</div>
+          <div class="text-lg font-bold" style="color:var(--rest)">${pb.available} 枚</div>
+        </div>
+      </div>
+      <div class="card-compact stack" style="background:var(--bg); border:1px solid var(--border); gap:4px">
+        <div class="row text-xs">
+          <span class="muted">🛡️ 今日存摺入帳額度（防洗幣護欄）</span>
+          <strong style="color:var(--text)">${pb.todayPassbookEarned} / ${PASSBOOK_DAILY_CAP} 枚</strong>
+        </div>
+        <div class="row text-xs">
+          <span class="muted">⚡ 專注計時認證總次數（享雙倍加碼）</span>
+          <strong style="color:var(--rest)">${pb.totalCertifiedCount} 次</strong>
+        </div>
+        ${
+          pb.debt > 0
+            ? `<div class="text-xs font-semibold" style="color:var(--holiday); margin-top:4px">⚠️ 偵測到先前已消費的金幣被取消或重置，目前待補回 ${pb.debt} 枚（後續學習金幣會先自動抵銷）。</div>`
+            : ''
+        }
+      </div>
+      <div class="stack" style="gap:6px">
+        <div class="text-sm font-bold">📒 最近兌換與退幣明細</div>
+        ${
+          col.ledger.length
+            ? col.ledger
+                .slice(0, 25)
+                .map(
+                  (item) => `
+                <div class="ledger-row">
+                  <div style="min-width:0">
+                    <div class="text-xs font-semibold">${esc(item.note)}</div>
+                    <div class="text-xs muted">${esc(item.date)} ${esc(item.time || '')}</div>
+                  </div>
+                  <span class="text-sm font-bold" style="color:${item.delta > 0 ? 'var(--rest)' : item.delta < 0 ? 'var(--study)' : 'var(--muted)'}; white-space:nowrap">
+                    ${item.delta > 0 ? `+${item.delta}` : item.delta} 枚
+                  </span>
+                </div>
+              `
+                )
+                .join('')
+            : `<div class="text-xs muted" style="padding:10px 4px">還沒有盲盒召喚或直購紀錄。每次完成學習金幣（或用專注計時拿雙倍認證）都會自動進帳喔！</div>`
+        }
+      </div>
+    `;
+  }
+
+  root.innerHTML = `
+    <div class="sheet" data-stop-close="1">
+      <div class="row" style="padding-bottom:8px; border-bottom:1px solid var(--border)">
+        <div>
+          <div class="text-base font-bold">✨ 星穹收藏館 · 存摺 ${pb.available} 枚</div>
+          <div class="text-xs muted">🏆 生涯累計 ${pb.lifetimeStudyCoins} 枚（永不扣減）• 收藏 ${pb.ownedCount}/${pb.totalCards}</div>
+        </div>
+        <button data-action="close-modal" class="pill pill-subtle">關閉</button>
+      </div>
+
+      <div class="col-tabs">
+        <button data-action="col-set-tab" data-tab="gacha" class="col-tab-btn ${collectionTab === 'gacha' ? 'active' : ''}">🎁 盲盒召喚</button>
+        <button data-action="col-set-tab" data-tab="gallery" class="col-tab-btn ${collectionTab === 'gallery' ? 'active' : ''}">🏛️ 24 格圖鑑</button>
+        <button data-action="col-set-tab" data-tab="ledger" class="col-tab-btn ${collectionTab === 'ledger' ? 'active' : ''}">📒 存摺明細</button>
+      </div>
+
+      ${bodyHtml}
+    </div>
+  `;
+}
+
+/* ---------- Modal: v4.2 3-Tier Flexible Reset ---------- */
+function openResetModal() {
+  pendingResetMode = null;
+  renderResetModal();
+  showModal({ top: false });
+}
+
+function renderResetModal() {
+  const root = document.getElementById('modal-root');
+  root.dataset.modalKind = 'reset';
+  const todayKey = formatDateKey();
+
+  const options = [
+    {
+      mode: 'today',
+      icon: '☀️',
+      title: `僅重置「今日（${todayKey}）」紀錄（推薦）`,
+      desc: '只清空今天排的任務與今日已完成金幣，昨天以前的歷史、課表、科目、考試雷達、心情樹洞與已收集卡片全部完整保留！'
+    },
+    {
+      mode: 'collection',
+      icon: '🎁',
+      title: '僅重置「金幣存摺與星穹收藏館」',
+      desc: '保留課表、科目、考試雷達、心情樹洞與所有學習歷史，只把盲盒收藏櫃與存摺明細歸零重玩。'
+    },
+    {
+      mode: 'demo_all',
+      icon: '🧹',
+      title: '清空所有試玩紀錄・全新起跑',
+      desc: '清空所有日期的學習紀錄、存摺與收藏館；保留 Google 帳號、自訂科目、課表與考試設定，且獨立保護加密心情樹洞不被刪除！'
+    }
+  ];
+
+  const selectedOpt = options.find((o) => o.mode === pendingResetMode);
+
+  root.innerHTML = `
+    <div class="sheet" data-stop-close="1">
+      <div class="row" style="padding-bottom:8px; border-bottom:1px solid var(--border)">
+        <div class="text-base font-bold">🔄 試玩歸零／重新開始</div>
+        <button data-action="close-modal" class="pill pill-subtle">關閉</button>
+      </div>
+
+      ${
+        selectedOpt
+          ? `
+            <div class="card-compact stack" style="background:var(--bg); border:2px solid var(--holiday); gap:10px">
+              <div class="text-base font-bold" style="color:var(--holiday)">⚠️ 二次確認：${selectedOpt.icon} ${esc(selectedOpt.title)}</div>
+              <div class="text-xs muted" style="line-height:1.6">${esc(selectedOpt.desc)}</div>
+              <div class="text-xs muted">註：執行後無法復原（建議重大重置前可先點「資料備份 → 匯出」）。</div>
+              <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-top:4px">
+                <button data-action="reset-cancel-confirm" class="btn btn-subtle text-sm" style="padding:10px">先不要，返回</button>
+                <button data-action="reset-confirm-exec" data-mode="${selectedOpt.mode}" class="btn btn-primary text-sm" style="padding:10px; background:var(--holiday); color:#FFFFFF">確定執行重置</button>
+              </div>
+            </div>
+          `
+          : `
+            <div class="text-xs muted">點選你要重置的範圍（選擇後會進入二次確認，絕不誤刪）：</div>
+            <div class="stack" style="gap:8px">
+              ${options
+                .map(
+                  (o) => `
+                <button data-action="reset-select-mode" data-mode="${o.mode}" class="reset-option-card">
+                  <div class="text-sm font-bold">${o.icon} ${esc(o.title)}</div>
+                  <div class="text-xs muted" style="line-height:1.55">${esc(o.desc)}</div>
+                </button>
+              `
+                )
+                .join('')}
+            </div>
+          `
+      }
+    </div>
+  `;
+}
+
 function openManualModal() {
   const root = document.getElementById('modal-root');
   delete root.dataset.modalKind;
@@ -3460,6 +3959,15 @@ function openManualModal() {
           <div class="text-xs muted" style="line-height:1.65">
             • 每篇心情都在手機本機以 <strong>AES-256 真加密</strong>（PBKDF2 310,000 次迭代）上鎖，連家長與後台都看不懂。<br/>
             • 設好 6 碼數字鎖後，記得把「<strong>專屬救援碼</strong>」複製到上鎖備忘錄或存進檔案，以後換手機也能永久匯出成電子回憶錄收藏。
+          </div>
+        </div>
+
+        <div class="card-compact stack" style="background:var(--bg); border:1px solid var(--border); gap:4px">
+          <div class="text-sm font-bold" style="color:var(--study)">6. ✨ 星穹收藏館・專注認證・三段式重置</div>
+          <div class="text-xs muted" style="line-height:1.65">
+            • 開啟遊戲風格後，完成學習金幣會同時增加 <strong>🏆 生涯累計</strong>（永不扣減）與 <strong>💰 金幣存摺</strong>（每日上限 14 枚），可用來開啟 15 枚盲盒或直購原創高階收藏卡！<br/>
+            • 用「<strong>▶ 專注倒數</strong>」完整跑完可獲得陪讀夥伴 👏 拍拍手慶祝與 <strong>⚡ 專注認證加碼金幣</strong>；解鎖的卡片不分稀有度都可一鍵匯出 iPhone 鎖屏桌布與 7-11 ibon 實體閃卡。<br/>
+            • 若剛開始試玩想重來，到「⚙️ 設定 → <strong>🔄 試玩歸零</strong>」可只重置今日，或清空試玩紀錄重新起跑。
           </div>
         </div>
       </div>
@@ -3514,12 +4022,37 @@ function startFocusForTask(taskId) {
   const task = day.tasks.find((t) => t.id === taskId);
   if (!task) return;
 
+  const guard = checkTaskCompletionAllowed(currentDateKey, task.type);
+  if (!guard.allowed) {
+    showToast(guard.msg);
+    return;
+  }
+
   activeTimerTaskId = taskId;
   activeTimerFinishedHalf = false;
+  activeTimerCelebration = null;
   const durationSec = Math.round((Number(task.coins) || 0.5) * 30 * 60);
   focusTimer.start(durationSec);
   renderTimerOverlay();
   document.getElementById('timer-root').classList.remove('hidden');
+}
+
+function triggerCertifiedTimerCelebration(task) {
+  const comp = getEquippedCompanion(appState);
+  const hero = comp ? comp.hero : SEASON1_HEROES[0];
+  task.done = true;
+  if (task.type === 'study') {
+    task.timerCertified = true;
+    task.certifiedBonus = Number(task.coins) || 0.5;
+  }
+  storage.saveState(appState);
+  activeTimerFinishedHalf = false;
+  activeTimerCelebration = {
+    task: { ...task },
+    hero,
+    card: comp ? comp.card : null
+  };
+  renderTimerOverlay();
 }
 
 function handleTimerFinished() {
@@ -3536,16 +4069,14 @@ function handleTimerFinished() {
     return;
   }
 
-  task.done = true;
-  closeTimerOverlay();
-  saveAndRender();
-  showToast(`🎉 鑄幣完成！+${task.coins} 枚金幣已入袋！`);
+  triggerCertifiedTimerCelebration(task);
 }
 
 function closeTimerOverlay() {
   focusTimer.stop();
   activeTimerTaskId = null;
   activeTimerFinishedHalf = false;
+  activeTimerCelebration = null;
   document.getElementById('timer-root').classList.add('hidden');
 }
 
@@ -3553,9 +4084,68 @@ function renderTimerOverlay() {
   const root = document.getElementById('timer-root');
   const day = getOrInitDay(appState, currentDateKey);
   const task = day.tasks.find((t) => t.id === activeTimerTaskId);
+
+  if (activeTimerCelebration) {
+    const { task: cTask, hero, card } = activeTimerCelebration;
+    const thumbSrc = hero.studyReady ? hero.studyImg : card?.image || '';
+    const isStudy = cTask.type === 'study';
+    root.innerHTML = `
+      <div class="row" style="width:100%; max-width:440px">
+        <span class="pill pill-subtle" style="color:var(--rest)">⚡ 專注認證達標！</span>
+      </div>
+      <div class="stack" style="align-items:center; gap:14px; max-width:380px">
+        <div class="timer-clap-avatar">
+          ${thumbSrc ? `<img src="${esc(thumbSrc)}" alt="${esc(hero.name)}" />` : `<span style="font-size:3rem">${hero.icon}</span>`}
+        </div>
+        <div class="pill" style="background:var(--study); color:var(--study-ink); font-weight:900">👏 啪啪啪！陪讀夥伴為你拍手！</div>
+        <h2 class="text-xl font-bold" style="margin:0">${esc(hero.clapQuote)}</h2>
+        <p class="text-sm muted" style="margin:0; line-height:1.6">
+          已完成「<strong>${esc(cTask.title)}</strong>」<br/>
+          ${
+            isStudy
+              ? `獲得 <strong style="color:var(--study)">+${cTask.coins} 枚學習金幣</strong> ＋ <strong style="color:var(--rest)">⚡ +${cTask.certifiedBonus || cTask.coins} 枚專注認證加碼</strong>！`
+              : `已順利完成 +${cTask.coins} 枚金幣！`
+          }
+        </p>
+      </div>
+      <div class="stack" style="width:100%; max-width:360px">
+        <button data-action="timer-celebration-done" class="btn btn-primary" style="padding:14px">
+          ✨ 開心收下金幣
+        </button>
+      </div>
+    `;
+    return;
+  }
+
   if (!task) return;
 
   const colorVar = getTypeColorVar(task.type);
+  const comp = getEquippedCompanion(appState);
+  const compHero = comp ? comp.hero : null;
+  const studyImgSrc = compHero && compHero.studyReady ? compHero.studyImg : comp?.card?.image || '';
+
+  const companionStudyCardHtml =
+    appState.settings.style === 'game'
+      ? `
+        <div class="timer-companion-card">
+          <div class="timer-companion-thumb">
+            ${
+              studyImgSrc
+                ? `<img src="${esc(studyImgSrc)}" alt="${esc(compHero.name)}" />`
+                : `<span style="font-size:1.65rem">${compHero ? compHero.icon : '📖'}</span>`
+            }
+          </div>
+          <div style="min-width:0; flex:1">
+            <div class="text-xs font-bold" style="color:var(--study)">
+              📖 ${compHero ? `${esc(compHero.name)} 正在書桌旁陪你念書...` : '專注認證倒數中（跑完享雙倍存摺幣！）'}
+            </div>
+            <div class="text-xs muted" style="margin-top:2px; line-height:1.45">
+              ${compHero ? esc(compHero.studyDesc) : '收藏角色並設為陪讀夥伴後，他會在這裡陪你一起念書並在達標時拍拍手！'}
+            </div>
+          </div>
+        </div>
+      `
+      : '';
 
   if (activeTimerFinishedHalf) {
     root.innerHTML = `
@@ -3566,15 +4156,15 @@ function renderTimerOverlay() {
         <div style="font-size:3.6rem">🪙</div>
         <h2 class="text-xl font-bold" style="margin:0">撐過前 15 分鐘最難的門檻了！</h2>
         <p class="text-sm muted" style="margin:0">
-          現在已經順利進入狀態，要順手再拼 15 分鐘湊滿「1 枚完整金幣」，還是先收下 0.5 枚休息一下？
+          現在已經順利進入狀態，要順手再拼 15 分鐘湊滿「1 枚完整認證金幣」，還是先收下 0.5 枚認證金幣休息一下？
         </p>
       </div>
       <div class="stack" style="width:100%; max-width:380px">
         <button data-action="timer-extend-full" class="btn btn-primary" style="padding:14px">
-          🔥 順手再拼 15 分鐘（升級成 1 枚金幣）
+          🔥 順手再拼 15 分鐘（升級成 1 枚認證金幣）
         </button>
-        <button data-action="timer-complete-now" class="btn btn-subtle" style="padding:12px">
-          ✓ 先收下 0.5 枚金幣，休息一下！
+        <button data-action="timer-accept-half-certified" class="btn btn-subtle" style="padding:12px">
+          👏 先收下 0.5 枚認證金幣，休息一下！
         </button>
       </div>
     `;
@@ -3587,7 +4177,8 @@ function renderTimerOverlay() {
       <button data-action="timer-close" class="pill pill-subtle">返回</button>
     </div>
 
-    <div class="stack" style="align-items:center; gap:18px; max-width:390px">
+    <div class="stack" style="align-items:center; gap:14px; max-width:390px">
+      ${companionStudyCardHtml}
       <div class="timer-ring" style="border-color:${colorVar}">
         <span class="text-xs font-bold" style="color:${colorVar}">${esc(getTaskLabel(task))}</span>
         <div id="live-timer-clock" class="timer-clock">${formatClock(focusTimer.remainingSeconds)}</div>
@@ -3595,7 +4186,7 @@ function renderTimerOverlay() {
       </div>
       <div>
         <div class="text-base font-bold">${esc(task.title)}</div>
-        <div class="text-xs muted" style="margin-top:4px">專心做完這一段，就能無罪惡感享受下一枚玩樂金幣！</div>
+        <div class="text-xs muted" style="margin-top:4px">完整跑完倒數即可蓋上「⚡ 專注認證章」並解鎖夥伴拍拍手加碼！</div>
       </div>
     </div>
 
@@ -4122,14 +4713,221 @@ document.addEventListener('click', async (e) => {
       const day = getOrInitDay(appState, currentDateKey);
       const task = day.tasks.find((t) => t.id === btn.dataset.id);
       if (!task) return;
+      if (!task.done) {
+        const guard = checkTaskCompletionAllowed(currentDateKey, task.type);
+        if (!guard.allowed) {
+          showToast(guard.msg);
+          return;
+        }
+      }
       const prevEarned = computeRewardBalance(appState).totalEarned;
       task.done = !task.done;
+      if (!task.done) {
+        task.timerCertified = false;
+        task.certifiedBonus = 0;
+      }
       saveAndRender();
       if (task.done && task.type === 'study') {
         handleStudyCompletionFeedback(prevEarned, day);
       } else {
-        showToast(task.done ? `✨ +${task.coins} 枚金幣入袋！` : '已取消勾選');
+        showToast(task.done ? `✨ +${task.coins} 枚金幣入袋！` : '已取消勾選（存摺已同步扣回）');
       }
+      break;
+    }
+
+    case 'ym-toggle': {
+      const scope = btn.dataset.scope;
+      ymPickerOpen[scope] = !ymPickerOpen[scope];
+      if (ymPickerOpen[scope]) {
+        const srcKey = scope === 'cal' ? calMonthDateKey : scope === 'report' ? reportAnchorKey : vaultMonthKey;
+        ymPickerYear[scope] = parseDateKey(srcKey).getFullYear();
+      }
+      if (scope === 'cal') renderCalendarModal();
+      else if (scope === 'report') renderAll();
+      else if (scope === 'vault') {
+        moodVault.touchActivity();
+        renderVaultUnlockedModal();
+      }
+      break;
+    }
+
+    case 'ym-shift-year': {
+      const scope = btn.dataset.scope;
+      ymPickerYear[scope] = (ymPickerYear[scope] || new Date().getFullYear()) + (Number(btn.dataset.delta) || 0);
+      if (scope === 'cal') renderCalendarModal();
+      else if (scope === 'report') renderAll();
+      else if (scope === 'vault') {
+        moodVault.touchActivity();
+        renderVaultUnlockedModal();
+      }
+      break;
+    }
+
+    case 'ym-pick-month': {
+      const scope = btn.dataset.scope;
+      const y = Number(btn.dataset.year);
+      const m = Number(btn.dataset.month);
+      const nextKey = formatDateKey(new Date(y, m, 1));
+      ymPickerOpen[scope] = false;
+      if (scope === 'cal') {
+        calMonthDateKey = nextKey;
+        renderCalendarModal();
+      } else if (scope === 'report') {
+        reportAnchorKey = nextKey;
+        renderAll();
+      } else if (scope === 'vault') {
+        vaultMonthKey = nextKey;
+        moodVault.touchActivity();
+        renderVaultUnlockedModal();
+      }
+      break;
+    }
+
+    case 'open-collection':
+      openCollectionModal(btn.dataset.tab || 'gacha');
+      break;
+
+    case 'col-set-tab':
+      collectionTab = btn.dataset.tab || 'gacha';
+      collectionInspectCardId = null;
+      renderCollectionModal();
+      break;
+
+    case 'col-pull-blindbox': {
+      const res = performBlindBoxPull(appState);
+      if (!res.ok) {
+        showToast(res.msg);
+        return;
+      }
+      collectionLastPull = res;
+      storage.saveState(appState);
+      renderAll();
+      renderCollectionModal();
+      showToast(
+        res.isDuplicate
+          ? `✨ 抽中重複 ${res.card.name}，自動升星並退還 +${DUPLICATE_REFUND} 枚！`
+          : `🎉 恭喜解鎖 ${res.card.rarity}「${res.card.name}」！`
+      );
+      break;
+    }
+
+    case 'col-inspect-card':
+      collectionInspectCardId = btn.dataset.id;
+      renderCollectionModal();
+      break;
+
+    case 'col-back-gallery':
+      collectionInspectCardId = null;
+      collectionTab = 'gallery';
+      renderCollectionModal();
+      break;
+
+    case 'col-buy-card': {
+      const res = performDirectCardBuy(appState, btn.dataset.id);
+      if (!res.ok) {
+        showToast(res.msg);
+        return;
+      }
+      storage.saveState(appState);
+      renderAll();
+      renderCollectionModal();
+      showToast(`🎉 已直購解鎖「${res.card.name}」！`);
+      break;
+    }
+
+    case 'col-equip-card': {
+      const col = ensureCollection(appState);
+      if (!col.owned[btn.dataset.id]) return;
+      col.equippedCardId = btn.dataset.id;
+      storage.saveState(appState);
+      renderAll();
+      renderCollectionModal();
+      showToast('⭐ 已設為你的首頁＆專注計時陪讀夥伴！');
+      break;
+    }
+
+    case 'col-export-wallpaper': {
+      const card = getCardById(btn.dataset.id);
+      const owned = ensureCollection(appState).owned[btn.dataset.id];
+      if (!card || !owned || !card.ready) return;
+      showToast('📱 正在合成高畫質 iPhone 鎖屏桌布...');
+      try {
+        const res = await exportCardWallpaper(card, owned, { commemorative: btn.dataset.signed === '1' });
+        if (!res.cancelled) {
+          showToast(res.shared ? '📱 已開啟分享，可儲存至照片設為鎖屏桌布！' : '📱 高畫質鎖屏桌布已下載！');
+        }
+      } catch (err) {
+        console.error(err);
+        showToast('⚠️ 桌布產生失敗，請稍後再試');
+      }
+      break;
+    }
+
+    case 'col-export-print': {
+      const card = getCardById(btn.dataset.id);
+      const owned = ensureCollection(appState).owned[btn.dataset.id];
+      if (!card || !owned || !card.ready) return;
+      const twoUp = btn.dataset.twoup === '1';
+      showToast(twoUp ? '🖨️ 正在排版 300 DPI 4×6 雙卡列印檔...' : '🃏 正在產生 300 DPI 實體閃卡...');
+      try {
+        const res = await exportPrintableCard(card, owned, { twoUp4x6: twoUp });
+        if (!res.cancelled) {
+          showToast(
+            twoUp
+              ? '🖨️ 4×6 雙卡列印檔已完成！帶去 7-11 ibon / 全家列印裁切即可入套！'
+              : '🃏 300 DPI 實體閃卡已輸出！'
+          );
+        }
+      } catch (err) {
+        console.error(err);
+        showToast('⚠️ 列印檔產生失敗，請稍後再試');
+      }
+      break;
+    }
+
+    case 'open-reset-modal':
+      openResetModal();
+      break;
+
+    case 'reset-select-mode':
+      pendingResetMode = btn.dataset.mode;
+      renderResetModal();
+      break;
+
+    case 'reset-cancel-confirm':
+      pendingResetMode = null;
+      renderResetModal();
+      break;
+
+    case 'reset-confirm-exec': {
+      const res = resetUserData(appState, btn.dataset.mode);
+      if (res.ok) {
+        closeModal();
+        saveAndRender();
+        showToast(res.msg);
+      }
+      break;
+    }
+
+    case 'timer-accept-half-certified': {
+      const day = getOrInitDay(appState, currentDateKey);
+      const task = day.tasks.find((t) => t.id === activeTimerTaskId);
+      if (task) {
+        triggerCertifiedTimerCelebration(task);
+      } else {
+        closeTimerOverlay();
+      }
+      break;
+    }
+
+    case 'timer-celebration-done': {
+      const prevEarned = computeRewardBalance(appState).totalEarned;
+      const day = getOrInitDay(appState, currentDateKey);
+      closeTimerOverlay();
+      saveAndRender();
+      showToast('🎉 專注認證金幣＋加碼獎勵已入帳！');
+      void prevEarned;
+      void day;
       break;
     }
 

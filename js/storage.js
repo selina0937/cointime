@@ -92,6 +92,16 @@ class StorageManager {
         archivedBooks: Array.isArray(incoming.moodVault?.archivedBooks)
           ? incoming.moodVault.archivedBooks
           : []
+      },
+      collection: {
+        ...def.collection,
+        ...(incoming.collection || {}),
+        owned: incoming.collection?.owned && typeof incoming.collection.owned === 'object'
+          ? incoming.collection.owned
+          : {},
+        ledger: Array.isArray(incoming.collection?.ledger)
+          ? incoming.collection.ledger
+          : []
       }
     };
   }
