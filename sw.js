@@ -1,4 +1,4 @@
-const CACHE_NAME = 'cointime-v18';
+const CACHE_NAME = 'cointime-v19';
 const ASSETS = [
   './',
   './index.html',
@@ -13,12 +13,18 @@ const ASSETS = [
   './js/storage.js',
   './js/timer.js',
   './js/app.js',
+  './assets/cards/s1_01_r.webp',
+  './assets/cards/s1_01_sr.webp',
   './assets/cards/s1_01_ssr.webp',
+  './assets/cards/s1_02_r.webp',
   './assets/cards/s1_02_sr.webp',
   './assets/cards/s1_02_ssr.webp',
+  './assets/cards/s1_03_r.webp',
   './assets/cards/s1_03_sr.webp',
   './assets/cards/s1_04_r.webp',
+  './assets/cards/s1_04_sr.webp',
   './assets/cards/s1_04_ssr.webp',
+  './assets/cards/s1_05_r.webp',
   './assets/cards/s1_05_sr.webp',
   './assets/cards/s1_05_ssr.webp',
   './assets/cards/s1_06_sr.webp',

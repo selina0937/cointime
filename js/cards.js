@@ -177,7 +177,7 @@ export const SEASON1_CARDS = [
     fxType: 'slash',
     fxColors: ['#38BDF8', '#A855F7'],
     image: './assets/cards/s1_01_r.webp',
-    ready: false
+    ready: true
   },
   {
     id: 's1_01_sr',
@@ -189,7 +189,7 @@ export const SEASON1_CARDS = [
     fxType: 'slash',
     fxColors: ['#A855F7', '#22D3EE', '#F0ABFC'],
     image: './assets/cards/s1_01_sr.webp',
-    ready: false
+    ready: true
   },
   {
     id: 's1_01_ssr',
@@ -227,7 +227,7 @@ export const SEASON1_CARDS = [
     fxType: 'aurora',
     fxColors: ['#38BDF8', '#C084FC'],
     image: './assets/cards/s1_02_r.webp',
-    ready: false
+    ready: true
   },
   {
     id: 's1_02_sr',
@@ -277,7 +277,7 @@ export const SEASON1_CARDS = [
     fxType: 'slash',
     fxColors: ['#FB7185', '#FDE047'],
     image: './assets/cards/s1_03_r.webp',
-    ready: false
+    ready: true
   },
   {
     id: 's1_03_sr',
@@ -339,7 +339,7 @@ export const SEASON1_CARDS = [
     fxType: 'slash',
     fxColors: ['#93C5FD', '#E0F2FE', '#FBBF24'],
     image: './assets/cards/s1_04_sr.webp',
-    ready: false
+    ready: true
   },
   {
     id: 's1_04_ssr',
@@ -377,7 +377,7 @@ export const SEASON1_CARDS = [
     fxType: 'slash',
     fxColors: ['#3B82F6', '#38BDF8'],
     image: './assets/cards/s1_05_r.webp',
-    ready: false
+    ready: true
   },
   {
     id: 's1_05_sr',
