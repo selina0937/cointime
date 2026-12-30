@@ -482,7 +482,7 @@ function renderWeekStrip() {
   return `
     <div class="week-strip-wrap">
       <div class="row" style="padding:0 2px">
-        <span class="text-xs muted">點日期切換，或打開週計畫總覽調整本週各科配比</span>
+        <span class="text-xs font-semibold muted">本週快選</span>
         <div class="row" style="gap:6px">
           <button data-action="open-ics-modal" class="pill pill-subtle" style="padding:4px 9px; font-size:0.74rem" title="加到手機行事曆準時提醒">🔔 提醒</button>
           <button data-action="open-week-planner" class="pill pill-subtle" style="padding:4px 10px; font-size:0.74rem; color:var(--study); border-color:color-mix(in srgb, var(--study) 45%, var(--border))">🗓️ 週計畫</button>
@@ -694,9 +694,9 @@ function renderToday(main) {
           <div class="xp-bar"><div class="xp-bar-fill" style="width:${prog.progressPct}%"></div></div>
           <div class="row text-xs muted">
             <span>🏆 累計 ${prog.earned} 枚・收藏 ${pb.ownedCount}/${pb.totalCards}</span>
-            <div class="row" style="gap:8px">
-              <button data-action="open-gamify-modal" class="text-xs font-semibold" style="color:var(--muted)">🏅 成就</button>
-              <span>再賺 <strong style="color:var(--text)">${prog.coinsToNext}</strong> 升 Lv.${prog.level + 1}</span>
+            <div class="row" style="gap:8px; flex-shrink:0">
+              <button data-action="open-gamify-modal" class="text-xs font-semibold" style="color:var(--muted); white-space:nowrap">🏅 成就</button>
+              <span style="white-space:nowrap">再賺 <strong style="color:var(--text)">${prog.coinsToNext}</strong> 升 Lv.${prog.level + 1}</span>
             </div>
           </div>
         </div>
@@ -1553,31 +1553,32 @@ function renderExam(main) {
 
           return `
             <article class="card stack">
-              <div class="row" style="align-items:flex-start">
-                <div style="min-width:0">
-                  <div class="row-wrap" style="gap:6px">
-                    <span class="tag">${esc(ex.type || '考試')}</span>
-                    <span class="text-base font-bold">${esc(ex.name)}</span>
-                  </div>
-                  <div class="row-wrap" style="margin-top:6px; gap:6px">
-                    ${countdownBadge}
-                    <span class="text-xs muted">日期 ${esc(ex.date)} • 考前 ${ex.prepWeeks || 2} 週</span>
-                  </div>
+              <div class="stack" style="gap:6px">
+                <div class="row" style="gap:6px">
+                  <span class="tag">${esc(ex.type || '考試')}</span>
+                  ${
+                    !archived
+                      ? `
+                        <div class="row-wrap" style="gap:5px; justify-content:flex-end">
+                          <button data-action="open-edit-exam" data-id="${esc(ex.id)}" class="pill pill-subtle" style="padding:4px 9px">
+                            ✏️ 編輯
+                          </button>
+                          <button data-action="exam-toggle-days" data-id="${esc(ex.id)}" class="pill pill-subtle" style="padding:4px 9px">
+                            ${ex.hideDays ? '👁️ 顯天數' : '🙈 藏天數'}
+                          </button>
+                          <button data-action="exam-toggle-collapse" data-id="${esc(ex.id)}" class="pill pill-subtle" style="padding:4px 9px">
+                            ${ex.collapsed ? '展開' : '收起'}
+                          </button>
+                        </div>
+                      `
+                      : ''
+                  }
                 </div>
-                ${
-                  !archived
-                    ? `
-                      <div class="row" style="gap:6px; flex-shrink:0">
-                        <button data-action="exam-toggle-days" data-id="${esc(ex.id)}" class="pill pill-subtle">
-                          ${ex.hideDays ? '👁️ 顯天數' : '🙈 藏天數'}
-                        </button>
-                        <button data-action="exam-toggle-collapse" data-id="${esc(ex.id)}" class="pill pill-subtle">
-                          ${ex.collapsed ? '展開' : '收起'}
-                        </button>
-                      </div>
-                    `
-                    : ''
-                }
+                <div class="text-base font-bold" style="word-break:break-word">${esc(ex.name)}</div>
+                <div class="row-wrap" style="gap:6px">
+                  ${countdownBadge}
+                  <span class="text-xs muted">日期 ${esc(ex.date)} • 提前 ${ex.prepWeeks || 2} 週啟動統計</span>
+                </div>
               </div>
 
               ${
@@ -1617,6 +1618,21 @@ function renderExam(main) {
                               <div class="bar-track">
                                 <div class="bar-fill" style="width:${pct}%; background:var(--study)"></div>
                               </div>
+                              ${
+                                !archived && Number(s.scopeRemaining) > 0
+                                  ? (() => {
+                                      const liveCalc = computeScopeWeeklySuggestion({
+                                        state: appState,
+                                        remainingAmount: s.scopeRemaining,
+                                        unit: s.scopeUnit || '回',
+                                        rate: s.scopeRate || 1,
+                                        examDateKey: ex.date,
+                                        todayKey
+                                      });
+                                      return `<div class="text-xs" style="color:${liveCalc.isTight ? 'var(--holiday)' : 'var(--play)'}; line-height:1.45">↳ 🧮 動態倒推（剩 ${s.scopeRemaining} ${esc(s.scopeUnit || '回')}）：${esc(liveCalc.summaryLine)}</div>`;
+                                    })()
+                                  : ''
+                              }
                               ${s.note ? `<div class="text-xs muted">↳ ${esc(s.note)}</div>` : ''}
                             </div>
                           `;
@@ -3366,6 +3382,7 @@ function openAddExamModal() {
             <option value="段考">段考</option>
             <option value="模擬考">模擬考</option>
             <option value="會考">會考</option>
+            <option value="資優／檢定">資優／檢定</option>
           </select>
         </div>
         <div class="stack" style="gap:6px">
@@ -3467,11 +3484,79 @@ function openReflectionModal(examId) {
   };
 }
 
+function openEditExamModal(examId) {
+  const ex = appState.exams.find((e) => e.id === examId);
+  if (!ex) return;
+  const root = document.getElementById('modal-root');
+  root.innerHTML = `
+    <form id="edit-exam-form" class="sheet" data-stop-close="1">
+      <div class="row" style="padding-bottom:8px; border-bottom:1px solid var(--border)">
+        <div class="text-base font-bold">✏️ 編輯考試設定</div>
+        <button type="button" data-action="close-modal" class="pill pill-subtle">取消</button>
+      </div>
+      <div class="stack" style="gap:6px">
+        <label class="text-sm font-semibold">考試名稱</label>
+        <input id="edit-exam-name" class="input" type="text" maxlength="30" value="${esc(ex.name)}" required />
+      </div>
+      <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px">
+        <div class="stack" style="gap:6px">
+          <label class="text-sm font-semibold">類型</label>
+          <select id="edit-exam-type" class="input">
+            ${['段考', '模擬考', '會考', '資優／檢定']
+              .map((tp) => `<option value="${tp}" ${ex.type === tp ? 'selected' : ''}>${tp}</option>`)
+              .join('')}
+          </select>
+        </div>
+        <div class="stack" style="gap:6px">
+          <label class="text-sm font-semibold">提前幾週啟動統計</label>
+          <input id="edit-exam-weeks" class="input" type="number" min="1" max="40" value="${ex.prepWeeks || 2}" required />
+        </div>
+      </div>
+      <div class="stack" style="gap:6px">
+        <label class="text-sm font-semibold">考試日期</label>
+        <input id="edit-exam-date" class="input" type="date" value="${esc(ex.date)}" required />
+      </div>
+      <div class="stack" style="gap:6px">
+        <label class="text-sm font-semibold">總範圍備忘（選填）</label>
+        <input id="edit-exam-scope" class="input" type="text" maxlength="60" value="${esc(ex.scopeNote || '')}" placeholder="例：第 1-4 冊總複習 / 科學班數理初試" />
+      </div>
+      <div class="text-xs muted">💡 修改考試日期或提前週數後，所有已設定「🧮 倒推」的科目會自動即時重算可讀日與建議進度！</div>
+      <button type="submit" class="btn btn-primary">儲存考試修改</button>
+    </form>
+  `;
+  showModal({ top: true });
+
+  document.getElementById('edit-exam-form').onsubmit = (e) => {
+    e.preventDefault();
+    const name = document.getElementById('edit-exam-name').value.trim();
+    const date = document.getElementById('edit-exam-date').value;
+    if (!name || !date) return;
+    ex.name = name;
+    ex.type = document.getElementById('edit-exam-type').value;
+    ex.date = date;
+    ex.prepWeeks = Math.max(1, Math.min(40, Number(document.getElementById('edit-exam-weeks').value) || 2));
+    ex.scopeNote = document.getElementById('edit-exam-scope').value.trim();
+    closeModal();
+    saveAndRender();
+    showToast(`✏️ 已更新「${ex.name}」設定！`);
+  };
+}
+
 function openUnitConfigModal(examId, sIdx) {
   const ex = appState.exams.find((e) => e.id === examId);
   if (!ex || !ex.subjects[sIdx]) return;
   const subObj = ex.subjects[sIdx];
   const meta = getSubjectById(subObj.subjectId, appState);
+  const hasScope = Number(subObj.scopeRemaining) > 0;
+  const liveScope = hasScope
+    ? computeScopeWeeklySuggestion({
+        state: appState,
+        remainingAmount: subObj.scopeRemaining,
+        unit: subObj.scopeUnit || '回',
+        rate: subObj.scopeRate || 1,
+        examDateKey: ex.date
+      })
+    : null;
 
   const root = document.getElementById('modal-root');
   root.innerHTML = `
@@ -3481,9 +3566,25 @@ function openUnitConfigModal(examId, sIdx) {
         <button type="button" data-action="close-modal" class="pill pill-subtle">關閉</button>
       </div>
       <div class="stack" style="gap:6px">
-        <label class="text-sm font-semibold">考前目標金幣數</label>
-        <input id="unit-target-input" class="input" type="number" min="1" max="80" value="${subObj.target || 4}" />
+        <label class="text-sm font-semibold">考前總目標金幣數（與 🧮 倒推即時連動）</label>
+        <input id="unit-target-input" class="input" type="number" min="1" max="300" step="0.5" value="${subObj.target || 4}" />
       </div>
+      ${
+        liveScope
+          ? `
+            <div class="card-compact stack" style="background:var(--bg); border:1px solid var(--play); gap:6px">
+              <div class="text-xs font-bold" style="color:var(--play)">🧮 目前已連動動態倒推（剩 ${subObj.scopeRemaining} ${esc(subObj.scopeUnit || '回')}）</div>
+              <div class="text-xs muted">${esc(liveScope.summaryLine)}</div>
+              <div class="row" style="gap:8px; margin-top:2px">
+                <button type="button" data-action="open-scope-calc" data-exam="${esc(examId)}" data-sidx="${sIdx}" class="pill pill-subtle" style="padding:4px 9px; color:var(--play)">修改倒推數值</button>
+                <label class="row text-xs muted" style="gap:5px; cursor:pointer">
+                  <input type="checkbox" id="unit-clear-scope-chk" /> 清除倒推改純手動
+                </label>
+              </div>
+            </div>
+          `
+          : `<button type="button" data-action="open-scope-calc" data-exam="${esc(examId)}" data-sidx="${sIdx}" class="btn btn-subtle text-xs" style="padding:8px 12px">🧮 改用「講義／範圍倒推小幫手」自動換算總目標</button>`
+      }
       <div class="stack" style="gap:6px">
         <label class="text-sm font-semibold">該科範圍備忘（選填・留空則隱藏）</label>
         <input id="unit-note-input" class="input" type="text" maxlength="60" value="${esc(subObj.note || '')}" placeholder="例：理化 3-1~4-2、113會考考古題、L4-L6單字" />
@@ -3497,6 +3598,12 @@ function openUnitConfigModal(examId, sIdx) {
     e.preventDefault();
     subObj.target = Math.max(1, Number(document.getElementById('unit-target-input').value) || 4);
     subObj.note = document.getElementById('unit-note-input').value.trim();
+    if (document.getElementById('unit-clear-scope-chk')?.checked) {
+      delete subObj.scopeRemaining;
+      delete subObj.scopeUnit;
+      delete subObj.scopeRate;
+      delete subObj.weeklyTarget;
+    }
     closeModal();
     saveAndRender();
     showToast('已更新該科目標與範圍備忘');
@@ -4185,9 +4292,9 @@ function renderWeekPlannerModal() {
                     ${d.isChill ? '<span class="tag" style="color:var(--rest)">🌴 放飛日</span>' : `<span class="text-xs muted">已排 ${d.usedCoins}/${d.freeCoins} 枚</span>`}
                   </div>
                   ${
-                    !d.isChill
-                      ? `<button data-action="week-open-add-for-day" data-day="${d.key}" class="pill pill-subtle" style="padding:3px 9px; font-size:0.74rem">＋ 塞這天</button>`
-                      : ''
+                    d.isChill
+                      ? `<button data-action="week-toggle-chill" data-day="${d.key}" class="pill pill-subtle" style="padding:3px 9px; font-size:0.74rem; color:var(--play)">📖 這天改念書</button>`
+                      : `<button data-action="week-open-add-for-day" data-day="${d.key}" class="pill pill-subtle" style="padding:3px 9px; font-size:0.74rem">＋ 塞這天</button>`
                   }
                 </div>
                 ${
@@ -4231,21 +4338,36 @@ function openScopeCalcModal(examId, sIdx) {
   const root = document.getElementById('modal-root');
   root.dataset.modalKind = 'scope-calc';
 
+  const doneNow = computeExamSubjectCoins(appState, ex)[subItem.subjectId] || 0;
+
   const renderPreviewText = (rem, unit, rate) => {
     const res = computeScopeWeeklySuggestion({
+      state: appState,
       remainingAmount: rem,
       unit,
       rate,
       examDateKey: ex.date
     });
+    const newTotalTarget = Math.max(1, Math.ceil((doneNow + res.totalCoinsNeeded) * 2) / 2);
     return `
-      <div class="text-xs muted">距離「${esc(ex.name)}」還剩 <strong>${res.daysLeft} 天（約 ${res.weeksLeft} 週）</strong></div>
-      <div class="text-base font-bold" style="color:var(--study); margin-top:4px">
-        👉 這週只要排 ${res.weeklyCoins} 枚金幣（約 ${(res.weeklyCoins * 0.5).toFixed(1).replace(/\.0$/, '')} 小時）
+      <div class="text-xs muted">
+        距離「${esc(ex.name)}」共剩 <strong>${res.daysLeft} 天</strong>${res.chillDaysMasked > 0 ? `（已自動扣掉 <strong>${res.chillDaysMasked} 天放飛日</strong> → 實剩 <strong>${res.studyDaysLeft} 個可讀日</strong>）` : `（實剩 <strong>${res.studyDaysLeft} 個可讀日</strong>）`}
       </div>
-      <div class="text-xs muted" style="margin-top:2px">
-        對應每週推進約 <strong>${res.weeklyAmount} ${esc(unit)}</strong>，就能在考前穩穩刷完！（套用後會自動同步進「🗓️ 週計畫總覽板」）
+      <div class="text-base font-bold" style="color:${res.isTight ? 'var(--holiday)' : 'var(--study)'}; margin-top:4px">
+        ${
+          res.isFinalSprint
+            ? `👉 最後衝刺期：共還需 ${res.totalCoinsNeeded} 枚，平均 ${res.perStudyDayCoins} 枚／可讀日`
+            : `👉 建議每週排 ${res.weeklyCoins} 枚金幣（約 ${(res.weeklyCoins * 0.5).toFixed(1).replace(/\.0$/, '')} 小時・${res.weeklyAmount} ${esc(unit)}/週）`
+        }
       </div>
+      <div class="text-xs muted" style="margin-top:3px; line-height:1.5">
+        套用後會同步把此科考試總目標更新為 <strong>${doneNow}（已讀）＋ ${res.totalCoinsNeeded}（還需）＝ ${newTotalTarget} 枚</strong>（與「調整」及「🗓️ 週計畫」即時連動，若日後取消某天放飛日也會自動重算！）。
+      </div>
+      ${
+        res.isTight
+          ? `<div class="text-xs font-semibold" style="color:var(--holiday); margin-top:4px">⚠️ 時間偏緊（區間可用自由金幣約 ${res.totalFreeCoinsInWindow} 枚），建議優先挑錯題或核心重點寫，別硬撐！</div>`
+          : ''
+      }
     `;
   };
 
@@ -4317,23 +4439,28 @@ function openScopeCalcModal(examId, sIdx) {
     const u = unitEl.value;
     const rate = Math.max(0.5, Number(rateEl.value) || 1);
     const res = computeScopeWeeklySuggestion({
+      state: appState,
       remainingAmount: rem,
       unit: u,
       rate,
       examDateKey: ex.date
     });
+    const newTotalTarget = Math.max(1, Math.ceil((doneNow + res.totalCoinsNeeded) * 2) / 2);
     subItem.scopeRemaining = rem;
     subItem.scopeUnit = u;
     subItem.scopeRate = rate;
     subItem.weeklyTarget = res.weeklyCoins;
-    subItem.note = `倒推：剩 ${rem} ${u} → 建議每週 ${res.weeklyCoins} 枚（約 ${res.weeklyAmount} ${u}/週）`;
+    subItem.target = newTotalTarget;
+    if (String(subItem.note || '').startsWith('倒推：')) {
+      subItem.note = '';
+    }
     if (!appState.settings.weeklyTargets || typeof appState.settings.weeklyTargets !== 'object') {
       appState.settings.weeklyTargets = {};
     }
     appState.settings.weeklyTargets[subItem.subjectId] = res.weeklyCoins;
     closeModal();
     saveAndRender();
-    showToast(`🧮 已套用！${meta.name}本週建議目標已同步為 ${res.weeklyCoins} 枚`);
+    showToast(`🧮 已連動更新！${meta.name}總目標改為 ${newTotalTarget} 枚（每週建議 ${res.weeklyCoins} 枚）`);
   };
 }
 
@@ -5466,6 +5593,25 @@ document.addEventListener('click', async (e) => {
     case 'open-scope-calc':
       openScopeCalcModal(btn.dataset.exam, btn.dataset.sidx);
       break;
+
+    case 'open-edit-exam':
+      openEditExamModal(btn.dataset.id);
+      break;
+
+    case 'week-toggle-chill': {
+      const dObj = getOrInitDay(appState, btn.dataset.day);
+      dObj.chillDay = !dObj.chillDay;
+      dObj.manualOverride = true;
+      storage.saveState(appState);
+      renderAll();
+      renderWeekPlannerModal();
+      showToast(
+        dObj.chillDay
+          ? `🌴 已將 ${btn.dataset.day.slice(5)} 設為放飛日（考試倒推已即時重算）`
+          : `📖 已取消 ${btn.dataset.day.slice(5)} 放飛日，改為一般金幣日（倒推與週容量已即時更新！）`
+      );
+      break;
+    }
 
     case 'open-ics-modal':
       openIcsReminderModal(currentDateKey);

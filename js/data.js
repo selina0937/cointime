@@ -1185,25 +1185,77 @@ export function computeRewardBalance(state) {
 }
 
 /**
- * v4.3 講義／大範圍倒推小幫手計算器：
- * 只要輸入剩餘量（回／頁／單元）＋ 每單位所需金幣（或每枚可推進頁數），自動換算每週建議金幣數！
+ * v4.3.1 講義／大範圍倒推小幫手計算器（自動 mask 放飛日＋即時動態重算）：
+ * - 逐日掃描 todayKey ～ 考前一天，自動扣除固定放飛日、國定假日放飛與手動放飛日
+ * - 剩餘 >= 7 天顯示「每週建議枚數」；剩餘 < 7 天（最後衝刺期）自動切換為「平均每個可讀日幾枚」
  */
-export function computeScopeWeeklySuggestion({ remainingAmount, unit = '回', rate = 1, examDateKey, todayKey = formatDateKey() }) {
+export function computeScopeWeeklySuggestion({
+  state = null,
+  remainingAmount,
+  unit = '回',
+  rate = 1,
+  examDateKey,
+  todayKey = formatDateKey()
+}) {
   const rem = Math.max(0, Number(remainingAmount) || 0);
   const r = Math.max(0.1, Number(rate) || 1);
-  const daysLeft = Math.max(1, daysBetween(todayKey, examDateKey || shiftDateKey(todayKey, 14)));
-  const weeksLeft = Math.max(1, +(daysLeft / 7).toFixed(1));
-  // 若單位為「頁」：rate 代表「每 1 枚金幣（30 分）約念幾頁」；若為「回／單元」：rate 代表「每 1 回／單元需要幾枚金幣」
-  const totalCoinsNeeded = unit === '頁' ? rem / r : rem * r;
-  const weeklyCoinsRaw = totalCoinsNeeded / weeksLeft;
-  const weeklyCoins = Math.max(0.5, Math.ceil(weeklyCoinsRaw * 2) / 2); // 四捨五入進位到 0.5 枚
-  const weeklyAmount = +(rem / weeksLeft).toFixed(1);
+  const rawDaysLeft = Math.max(0, daysBetween(todayKey, examDateKey || shiftDateKey(todayKey, 14)));
+  const daysLeft = Math.max(1, rawDaysLeft);
+
+  let chillDaysMasked = 0;
+  let studyDaysLeft = 0;
+  let totalFreeCoinsInWindow = 0;
+
+  if (state && rawDaysLeft > 0) {
+    for (let i = 0; i < rawDaysLeft; i++) {
+      const k = shiftDateKey(todayKey, i);
+      const dayObj = state.days?.[k];
+      const auto = resolveDateAutoSchedule(state, k);
+      const isChill = dayObj && dayObj.manualOverride ? Boolean(dayObj.chillDay) : auto.chillDay;
+      if (isChill) {
+        chillDaysMasked++;
+      } else {
+        studyDaysLeft++;
+        const fc = dayObj && dayObj.manualOverride ? Number(dayObj.freeCoins) || 0 : auto.freeCoins;
+        totalFreeCoinsInWindow = +(totalFreeCoinsInWindow + fc).toFixed(1);
+      }
+    }
+  } else {
+    studyDaysLeft = daysLeft;
+  }
+
+  const effectiveStudyDays = Math.max(1, studyDaysLeft);
+  const totalCoinsNeeded = +(unit === '頁' ? rem / r : rem * r).toFixed(1);
+  const isFinalSprint = daysLeft < 7;
+  const weeksLeft = +(daysLeft / 7).toFixed(1);
+
+  const perStudyDayCoins = Math.max(0.5, Math.ceil((totalCoinsNeeded / effectiveStudyDays) * 2) / 2);
+  const perStudyDayAmount = +(rem / effectiveStudyDays).toFixed(1);
+
+  const weeklyCoinsRaw = isFinalSprint ? totalCoinsNeeded : totalCoinsNeeded / Math.max(1, weeksLeft);
+  const weeklyCoins = Math.max(0.5, Math.ceil(weeklyCoinsRaw * 2) / 2);
+  const weeklyAmount = isFinalSprint ? rem : +(rem / Math.max(1, weeksLeft)).toFixed(1);
+
+  const isTight = Boolean(state && totalFreeCoinsInWindow > 0 && totalCoinsNeeded > totalFreeCoinsInWindow * 0.7);
+  const chillNote = chillDaysMasked > 0 ? `已扣 ${chillDaysMasked} 天放飛→實剩 ${studyDaysLeft} 可讀日` : `實剩 ${studyDaysLeft} 可讀日`;
+  const summaryLine = isFinalSprint
+    ? `剩 ${daysLeft} 天（${chillNote}）：還需 ${totalCoinsNeeded} 枚，平均 ${perStudyDayCoins} 枚／可讀日（約 ${perStudyDayAmount} ${unit}/日）`
+    : `剩 ${daysLeft} 天（約 ${weeksLeft} 週・${chillNote}）：建議每週 ${weeklyCoins} 枚（約 ${weeklyAmount} ${unit}/週）`;
+
   return {
     daysLeft,
+    studyDaysLeft,
+    chillDaysMasked,
     weeksLeft,
-    totalCoinsNeeded: +totalCoinsNeeded.toFixed(1),
+    isFinalSprint,
+    totalCoinsNeeded,
+    totalFreeCoinsInWindow,
+    isTight,
     weeklyAmount,
-    weeklyCoins
+    weeklyCoins,
+    perStudyDayCoins,
+    perStudyDayAmount,
+    summaryLine
   };
 }
 
@@ -1216,13 +1268,26 @@ export function computeWeekPlanOverview(state, mondayKey, todayKey = formatDateK
   const userSubjects = getStudySubjects(state);
   const manualTargets = state?.settings?.weeklyTargets || {};
 
-  // 從進行中考試自動彙整有設定倒推週目標的科目
+  // 從進行中考試自動彙整有設定倒推週目標的科目（若已設 scopeRemaining 則即時動態重算，即時響應放飛日變動！）
   const examSuggestedTargets = {};
   (state?.exams || []).forEach((ex) => {
     if (isExamArchived(ex, todayKey) || ex.collapsed) return;
     (ex.subjects || []).forEach((s) => {
-      if (Number(s.weeklyTarget) > 0) {
-        examSuggestedTargets[s.subjectId] = +((examSuggestedTargets[s.subjectId] || 0) + Number(s.weeklyTarget)).toFixed(1);
+      let wCoins = 0;
+      if (Number(s.scopeRemaining) > 0) {
+        wCoins = computeScopeWeeklySuggestion({
+          state,
+          remainingAmount: s.scopeRemaining,
+          unit: s.scopeUnit || '回',
+          rate: s.scopeRate || 1,
+          examDateKey: ex.date,
+          todayKey
+        }).weeklyCoins;
+      } else if (Number(s.weeklyTarget) > 0) {
+        wCoins = Number(s.weeklyTarget);
+      }
+      if (wCoins > 0) {
+        examSuggestedTargets[s.subjectId] = +((examSuggestedTargets[s.subjectId] || 0) + wCoins).toFixed(1);
       }
     });
   });

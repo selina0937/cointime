@@ -13,13 +13,23 @@ export const FIREBASE_CONFIG = {
   measurementId: "G-CGXQ4K2QKN"
 };
 
-export const APP_VERSION = 'v4.3';
+export const APP_VERSION = 'v4.3.1';
 export const APP_RELEASE_DATE = '2026-12-30';
 export const FEEDBACK_FORM_URL = 'https://forms.gle/1crAa3U2spGK8FBDA';
 export const COPYRIGHT_OWNER = 'ARK';
 export const COPYRIGHT_TEXT = '© 2026 CoinTime（金幣時間）· ARK. All rights reserved.';
 
 export const RELEASE_NOTES = [
+  {
+    version: 'v4.3.1',
+    date: '2026-12-30',
+    items: [
+      '考試雷達「🧮 講義倒推」精準升級：自動 mask 扣除區間內所有放飛日（固定放飛／國定假日放飛／手動放飛），依剩餘天數自動切換「每週建議」與最後衝刺期「平均每個可讀日幾枚」',
+      '倒推與「調整」總目標 100% 雙向即時連動：套用倒推時自動更新該科總目標（已完成＋還需枚數），且日後取消或新增放飛日皆即時重算',
+      '每張進行中考試補齊「✏️ 編輯」按鈕（隨時修改名稱、類型新增「資優／檢定」、考試日、提前幾週啟動統計與總範圍），並把「考前 X 週」正名為「提前 X 週啟動統計」',
+      '週計畫總覽板的放飛日新增一鍵「📖 這天改念書」即時切換，同時微調今日頁大字體防斷行排版'
+    ]
+  },
   {
     version: 'v4.3',
     date: '2026-12-30',
