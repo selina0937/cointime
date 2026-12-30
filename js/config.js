@@ -13,13 +13,24 @@ export const FIREBASE_CONFIG = {
   measurementId: "G-CGXQ4K2QKN"
 };
 
-export const APP_VERSION = 'v4.2';
-export const APP_RELEASE_DATE = '2026-12-29';
+export const APP_VERSION = 'v4.3';
+export const APP_RELEASE_DATE = '2026-12-30';
 export const FEEDBACK_FORM_URL = 'https://forms.gle/1crAa3U2spGK8FBDA';
 export const COPYRIGHT_OWNER = 'ARK';
 export const COPYRIGHT_TEXT = '© 2026 CoinTime（金幣時間）· ARK. All rights reserved.';
 
 export const RELEASE_NOTES = [
+  {
+    version: 'v4.3',
+    date: '2026-12-30',
+    items: [
+      '新增第 5 色「🏃 運動金幣」（護眼活力青綠、內建打球／慢跑／居家核心／伸展護眼操菜單），五色戰報與智慧教練同步追蹤，完成可賺存摺抽卡幣（每日嚴格子上限 4 枚、不灌水進考試／學習時數）＋新增成就「🏀 體能滿格王」',
+      '全新「🗓️ 週計畫總覽板」：點今日頁 7 日條上方一按展開，俯瞰週一～日各科配比與現實容量健檢、點科目 2 下快塞、點任務一鍵挪去別天，並支援「✨ 幫我排這週剩下幾天」',
+      '考試雷達新增選填「🧮 講義／範圍倒推小幫手」：只填剩餘頁數／回數與速度，自動換算每週建議金幣並同步進週計畫板；新增「🔔 加到手機行事曆提醒（.ics）」支援 iPhone／Android 原生鬧鐘響鈴',
+      '專注計時器新增「💡 保持螢幕常亮」開關（Screen Wake Lock API），放書桌倒數陪讀不怕手機 30 秒自動鎖屏',
+      '星穹收藏館升級「🃏 寶可夢級 TCG 閃卡模式」：圖鑑內可自由切換「🎨 純原圖賞析」⇄「🃏 TCG 閃卡（進化階級、FP 專注戰力、通用成長雙招式、星芒閃粉與收藏規則框）」，300 DPI 實體卡與 7-11 ibon 4×6 雙卡列印同步升級！'
+    ]
+  },
   {
     version: 'v4.2',
     date: '2026-12-29',

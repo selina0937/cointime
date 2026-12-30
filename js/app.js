@@ -35,7 +35,11 @@ import {
   computeStreak,
   computePeriodReport,
   computeExamSubjectCoins,
-  computeRewardBalance
+  computeRewardBalance,
+  computeScopeWeeklySuggestion,
+  computeWeekPlanOverview,
+  generateRemainingWeekPlan,
+  buildCalendarIcsContent
 } from './data.js';
 import {
   APP_VERSION,
@@ -62,6 +66,7 @@ import {
 import { moodVault, MOOD_OPTIONS, getMoodMeta } from './vault.js';
 import {
   PASSBOOK_DAILY_CAP,
+  SPORT_DAILY_PASSBOOK_CAP,
   BLIND_BOX_COST,
   DUPLICATE_REFUND,
   PITY_SR_LIMIT,
@@ -73,6 +78,7 @@ import {
   getHeroById,
   getCardById,
   getDirectCost,
+  getCardTcgSpec,
   getEquippedCompanion,
   checkTaskCompletionAllowed,
   computePassbookState,
@@ -129,7 +135,13 @@ const ymPickerYear = {
 let collectionTab = 'gacha'; // 'gacha' | 'gallery' | 'ledger'
 let collectionInspectCardId = null;
 let collectionLastPull = null;
+let collectionCardViewMode = 'art'; // 'art' | 'tcg'
 let pendingResetMode = null;
+
+// v4.3 Week Planner Board state
+let weekPlannerMondayKey = getMondayOfWeek(formatDateKey());
+let weekQuickSlotSubId = null;
+let weekMoveTaskCtx = null; // { fromDateKey, taskId }
 
 function renderYearMonthPickerHtml(scope, activeYear, activeMonthIdx) {
   if (!ymPickerOpen[scope]) return '';
@@ -306,6 +318,7 @@ function applyTheme() {
 }
 
 function getTypeColorVar(type) {
+  if (type === 'sport') return 'var(--sport)';
   if (type === 'play') return 'var(--play)';
   if (type === 'rest') return 'var(--rest)';
   if (type === 'hole') return 'var(--hole)';
@@ -313,6 +326,7 @@ function getTypeColorVar(type) {
 }
 
 function getTypeInkVar(type) {
+  if (type === 'sport') return 'var(--sport-ink)';
   if (type === 'play') return 'var(--play-ink)';
   if (type === 'rest') return 'var(--rest-ink)';
   if (type === 'hole') return 'var(--hole-ink)';
@@ -320,6 +334,7 @@ function getTypeInkVar(type) {
 }
 
 function getTaskLabel(task) {
+  if (task.type === 'sport') return '🏃 運動充電';
   if (task.type === 'play') return '🔵 盡情玩樂';
   if (task.type === 'rest') return '🟢 充電休息';
   if (task.type === 'hole') return '⚫ 黑洞時間';
@@ -465,46 +480,58 @@ function renderWeekStrip() {
   const weekKeys = getWeekDates(monday);
 
   return `
-    <section class="week-strip" aria-label="本週計畫總覽">
-      ${weekKeys
-        .map((key, idx) => {
-          const dt = parseDateKey(key);
-          const sum = getDaySummary(appState, key);
-          const dayTag = getCalendarDayTag(key);
-          const selected = key === currentDateKey;
-          const isToday = key === todayKey;
+    <div class="week-strip-wrap">
+      <div class="row" style="padding:0 2px">
+        <span class="text-xs muted">點日期切換，或打開週計畫總覽調整本週各科配比</span>
+        <div class="row" style="gap:6px">
+          <button data-action="open-ics-modal" class="pill pill-subtle" style="padding:4px 9px; font-size:0.74rem" title="加到手機行事曆準時提醒">🔔 提醒</button>
+          <button data-action="open-week-planner" class="pill pill-subtle" style="padding:4px 10px; font-size:0.74rem; color:var(--study); border-color:color-mix(in srgb, var(--study) 45%, var(--border))">🗓️ 週計畫</button>
+        </div>
+      </div>
+      <section class="week-strip" aria-label="本週計畫總覽">
+        ${weekKeys
+          .map((key, idx) => {
+            const dt = parseDateKey(key);
+            const sum = getDaySummary(appState, key);
+            const dayTag = getCalendarDayTag(key);
+            const selected = key === currentDateKey;
+            const isToday = key === todayKey;
 
-          let indicator = '';
-          if (sum.examsOnDay.length > 0) {
-            indicator += '<span title="考試日">🎯</span>';
-          } else if (dayTag.isNationalHoliday && sum.plannedStudy === 0) {
-            indicator += `<span style="color:var(--holiday); font-weight:700" title="${esc(dayTag.fullName)}">${esc(dayTag.shortLabel.slice(0, 2))}</span>`;
-          } else if (dayTag.isMakeupWork && sum.plannedStudy === 0) {
-            indicator += `<span class="muted" style="font-weight:700" title="${esc(dayTag.fullName)}">補</span>`;
-          } else if (sum.isChill && sum.plannedStudy === 0) {
-            indicator += '<span title="放飛日">🌴</span>';
-          } else {
-            if (sum.plannedStudy > 0) {
-              indicator += `<span class="dot" style="background:var(--study); opacity:${sum.doneStudy >= sum.plannedStudy ? 1 : 0.45}" title="學習 ${sum.doneStudy}/${sum.plannedStudy} 枚"></span>`;
+            let indicator = '';
+            if (sum.examsOnDay.length > 0) {
+              indicator += '<span title="考試日">🎯</span>';
+            } else if (dayTag.isNationalHoliday && sum.plannedStudy === 0 && sum.plannedSport === 0) {
+              indicator += `<span style="color:var(--holiday); font-weight:700" title="${esc(dayTag.fullName)}">${esc(dayTag.shortLabel.slice(0, 2))}</span>`;
+            } else if (dayTag.isMakeupWork && sum.plannedStudy === 0 && sum.plannedSport === 0) {
+              indicator += `<span class="muted" style="font-weight:700" title="${esc(dayTag.fullName)}">補</span>`;
+            } else if (sum.isChill && sum.plannedStudy === 0 && sum.plannedSport === 0) {
+              indicator += '<span title="放飛日">🌴</span>';
+            } else {
+              if (sum.plannedStudy > 0) {
+                indicator += `<span class="dot" style="background:var(--study); opacity:${sum.doneStudy >= sum.plannedStudy ? 1 : 0.45}" title="學習 ${sum.doneStudy}/${sum.plannedStudy} 枚"></span>`;
+              }
+              if (sum.plannedSport > 0) {
+                indicator += `<span class="dot" style="background:var(--sport)" title="運動 ${sum.plannedSport} 枚"></span>`;
+              }
+              if (sum.plannedPlay > 0) {
+                indicator += `<span class="dot" style="background:var(--play)" title="玩樂 ${sum.plannedPlay} 枚"></span>`;
+              }
+              if (!indicator && sum.vacation) {
+                indicator += `<span title="${esc(sum.vacation.name)}">🏖️</span>`;
+              }
             }
-            if (sum.plannedPlay > 0) {
-              indicator += `<span class="dot" style="background:var(--play)" title="玩樂 ${sum.plannedPlay} 枚"></span>`;
-            }
-            if (!indicator && sum.vacation) {
-              indicator += `<span title="${esc(sum.vacation.name)}">🏖️</span>`;
-            }
-          }
 
-          return `
-            <button data-action="select-date" data-key="${key}" class="week-cell ${selected ? 'is-selected' : ''} ${isToday ? 'is-today' : ''} ${dayTag.isRedDay ? 'is-holiday' : ''}" title="${esc(dayTag.fullName || key)}">
-              <span class="week-cell-wd">${MON_FIRST_LABELS[idx]}</span>
-              <span class="week-cell-num" style="${isToday ? 'color:var(--study)' : ''}">${dt.getDate()}</span>
-              <span class="week-dots">${indicator}</span>
-            </button>
-          `;
-        })
-        .join('')}
-    </section>
+            return `
+              <button data-action="select-date" data-key="${key}" class="week-cell ${selected ? 'is-selected' : ''} ${isToday ? 'is-today' : ''} ${dayTag.isRedDay ? 'is-holiday' : ''}" title="${esc(dayTag.fullName || key)}">
+                <span class="week-cell-wd">${MON_FIRST_LABELS[idx]}</span>
+                <span class="week-cell-num" style="${isToday ? 'color:var(--study)' : ''}">${dt.getDate()}</span>
+                <span class="week-dots">${indicator}</span>
+              </button>
+            `;
+          })
+          .join('')}
+      </section>
+    </div>
   `;
 }
 
@@ -1180,30 +1207,32 @@ function renderReport(main) {
   if (reportPeriod === 'week') {
     const maxDayCoins = Math.max(
       4,
-      ...report.chartBuckets.map((d) => d.study + d.play + d.rest + d.hole)
+      ...report.chartBuckets.map((d) => d.study + (d.sport || 0) + d.play + d.rest + d.hole)
     );
     const weekLineSvg = buildFocusLineOverlay(report.chartBuckets, 86);
     visualCardHtml = `
       <section class="card stack">
         <div class="setting-row" style="gap:4px">
-          <span class="text-base font-bold">本週四色節奏 × 專注效率（一～日）</span>
-          <span class="text-xs muted">🟡學 🔵玩 🟢休 ⚫洞 <strong style="color:var(--rest)">━ 專注率%</strong></span>
+          <span class="text-base font-bold">本週五色節奏 × 專注效率（一～日）</span>
+          <span class="text-xs muted">🟡學 🩵動 🔵玩 🟢休 ⚫洞 <strong style="color:var(--rest)">━ 專注率%</strong></span>
         </div>
         <div class="combo-chart-wrap">
           ${weekLineSvg}
           <div style="display:grid; grid-template-columns:repeat(7, 1fr); gap:8px; align-items:end; height:128px; padding-top:12px">
             ${report.chartBuckets
               .map((d) => {
-                const total = +(d.study + d.play + d.rest + d.hole).toFixed(1);
+                const sp = d.sport || 0;
+                const total = +(d.study + sp + d.play + d.rest + d.hole).toFixed(1);
                 const dayTag = getCalendarDayTag(d.key);
                 const hFor = (val) => (val > 0 ? Math.max(5, Math.round((val / maxDayCoins) * 78)) : 0);
                 const sH = hFor(d.study);
+                const spH = hFor(sp);
                 const pH = hFor(d.play);
                 const rH = hFor(d.rest);
                 const bH = hFor(d.hole);
                 return `
                   <button data-action="jump-date-from-report" data-key="${d.key}" class="stack" style="align-items:center; gap:6px"
-                    title="${d.key}：學習 ${d.study} / 玩樂 ${d.play} / 休息 ${d.rest} / 黑洞 ${d.hole}${d.focusRate !== null ? `・專注率 ${d.focusRate}%` : ''}">
+                    title="${d.key}：學習 ${d.study} / 運動 ${sp} / 玩樂 ${d.play} / 休息 ${d.rest} / 黑洞 ${d.hole}${d.focusRate !== null ? `・專注率 ${d.focusRate}%` : ''}">
                     <div style="height:86px; display:flex; flex-direction:column; justify-content:flex-end; align-items:center; gap:2px; width:100%">
                       ${
                         d.chill && total === 0
@@ -1214,6 +1243,7 @@ function renderReport(main) {
                             ${bH > 0 ? `<div style="width:18px; height:${bH}px; background:var(--hole); border-radius:4px"></div>` : ''}
                             ${rH > 0 ? `<div style="width:18px; height:${rH}px; background:var(--rest); border-radius:4px"></div>` : ''}
                             ${pH > 0 ? `<div style="width:18px; height:${pH}px; background:var(--play); border-radius:4px"></div>` : ''}
+                            ${spH > 0 ? `<div style="width:18px; height:${spH}px; background:var(--sport); border-radius:4px"></div>` : ''}
                             ${sH > 0 ? `<div style="width:18px; height:${sH}px; background:var(--study); border-radius:4px"></div>` : ''}
                           `
                       }
@@ -1231,8 +1261,8 @@ function renderReport(main) {
     visualCardHtml = `
       <section class="card stack">
         <div class="setting-row" style="gap:4px">
-          <span class="text-base font-bold">整月四色平衡月曆（點擊可跳轉該日）</span>
-          <span class="text-xs muted">🟡學 🔵玩 🟢休 ⚫洞 ・<strong style="color:var(--holiday)">紅字</strong>假日</span>
+          <span class="text-base font-bold">整月五色平衡月曆（點擊可跳轉該日）</span>
+          <span class="text-xs muted">🟡學 🩵動 🔵玩 🟢休 ⚫洞 ・<strong style="color:var(--holiday)">紅字</strong>假日</span>
         </div>
         <div class="cal-grid">
           ${MON_FIRST_LABELS.map((l, i) => `<div class="cal-head ${i >= 5 ? 'is-weekend' : ''}">${l}</div>`).join('')}
@@ -1241,14 +1271,16 @@ function renderReport(main) {
               if (!key) return '<div class="cal-day empty"></div>';
               const dNum = parseDateKey(key).getDate();
               const dayTag = getCalendarDayTag(key);
-              const info = report.dayMapForMonth[key] || { study: 0, play: 0, rest: 0, hole: 0, chill: false };
-              const dayTot = +(info.study + info.play + info.rest + info.hole).toFixed(1);
+              const info = report.dayMapForMonth[key] || { study: 0, sport: 0, play: 0, rest: 0, hole: 0, chill: false };
+              const sp = info.sport || 0;
+              const dayTot = +(info.study + sp + info.play + info.rest + info.hole).toFixed(1);
               const wPct = (v) => (dayTot > 0 ? Math.max(8, Math.round((v / dayTot) * 100)) : 0);
 
               const barHtml =
                 dayTot > 0
-                  ? `<div class="mini-bar-4" title="學習 ${info.study} / 玩樂 ${info.play} / 休息 ${info.rest} / 黑洞 ${info.hole}">
+                  ? `<div class="mini-bar-4" title="學習 ${info.study} / 運動 ${sp} / 玩樂 ${info.play} / 休息 ${info.rest} / 黑洞 ${info.hole}">
                        ${info.study > 0 ? `<span style="width:${wPct(info.study)}%; background:var(--study)"></span>` : ''}
+                       ${sp > 0 ? `<span style="width:${wPct(sp)}%; background:var(--sport)"></span>` : ''}
                        ${info.play > 0 ? `<span style="width:${wPct(info.play)}%; background:var(--play)"></span>` : ''}
                        ${info.rest > 0 ? `<span style="width:${wPct(info.rest)}%; background:var(--rest)"></span>` : ''}
                        ${info.hole > 0 ? `<span style="width:${wPct(info.hole)}%; background:var(--hole)"></span>` : ''}
@@ -1279,28 +1311,30 @@ function renderReport(main) {
   } else {
     const maxMonthCoins = Math.max(
       8,
-      ...report.chartBuckets.map((m) => m.study + m.play + m.rest + m.hole)
+      ...report.chartBuckets.map((m) => m.study + (m.sport || 0) + m.play + m.rest + m.hole)
     );
     const yearLineSvg = buildFocusLineOverlay(report.chartBuckets, 90);
     visualCardHtml = `
       <section class="card stack">
         <div class="setting-row" style="gap:4px">
-          <span class="text-base font-bold">全年 12 個月四色走勢 × 專注率</span>
-          <span class="text-xs muted">🟡學 🔵玩 🟢休 ⚫洞 <strong style="color:var(--rest)">━ 專注率%</strong></span>
+          <span class="text-base font-bold">全年 12 個月五色走勢 × 專注率</span>
+          <span class="text-xs muted">🟡學 🩵動 🔵玩 🟢休 ⚫洞 <strong style="color:var(--rest)">━ 專注率%</strong></span>
         </div>
         <div class="combo-chart-wrap">
           ${yearLineSvg}
           <div style="display:grid; grid-template-columns:repeat(12, 1fr); gap:4px; align-items:end; height:132px; padding-top:12px">
             ${report.chartBuckets
               .map((m, idx) => {
-                const tot = +(m.study + m.play + m.rest + m.hole).toFixed(1);
+                const sp = m.sport || 0;
+                const tot = +(m.study + sp + m.play + m.rest + m.hole).toFixed(1);
                 const hFor = (val) => (val > 0 ? Math.max(4, Math.round((val / maxMonthCoins) * 82)) : 0);
                 const sH = hFor(m.study);
+                const spH = hFor(sp);
                 const pH = hFor(m.play);
                 const rH = hFor(m.rest);
                 const bH = hFor(m.hole);
                 return `
-                  <div class="stack" style="align-items:center; gap:5px" title="${idx + 1}月：學習 ${m.study} / 玩樂 ${m.play} / 休息 ${m.rest} / 黑洞 ${m.hole}${m.focusRate !== null ? `・專注率 ${m.focusRate}%` : ''}">
+                  <div class="stack" style="align-items:center; gap:5px" title="${idx + 1}月：學習 ${m.study} / 運動 ${sp} / 玩樂 ${m.play} / 休息 ${m.rest} / 黑洞 ${m.hole}${m.focusRate !== null ? `・專注率 ${m.focusRate}%` : ''}">
                     <div style="height:90px; display:flex; flex-direction:column; justify-content:flex-end; align-items:center; gap:2px; width:100%">
                       ${
                         tot === 0
@@ -1309,6 +1343,7 @@ function renderReport(main) {
                             ${bH > 0 ? `<div style="width:100%; max-width:16px; height:${bH}px; background:var(--hole); border-radius:3px"></div>` : ''}
                             ${rH > 0 ? `<div style="width:100%; max-width:16px; height:${rH}px; background:var(--rest); border-radius:3px"></div>` : ''}
                             ${pH > 0 ? `<div style="width:100%; max-width:16px; height:${pH}px; background:var(--play); border-radius:3px"></div>` : ''}
+                            ${spH > 0 ? `<div style="width:100%; max-width:16px; height:${spH}px; background:var(--sport); border-radius:3px"></div>` : ''}
                             ${sH > 0 ? `<div style="width:100%; max-width:16px; height:${sH}px; background:var(--study); border-radius:3px"></div>` : ''}
                           `
                       }
@@ -1385,11 +1420,12 @@ function renderReport(main) {
     <!-- Work-Life Balance -->
     <section class="card stack">
       <div class="setting-row" style="gap:4px">
-        <span class="text-base font-bold">勞逸平衡比例</span>
-        <span class="text-xs muted">玩得痛快、黑洞變少就是高手</span>
+        <span class="text-base font-bold">五色勞逸平衡比例</span>
+        <span class="text-xs muted">有學、有動、玩得痛快就是高手</span>
       </div>
       <div class="bar-track" style="height:14px">
         ${totals.study > 0 ? `<div class="bar-fill" style="width:${pct(totals.study)}%; background:var(--study)"></div>` : ''}
+        ${(totals.sport || 0) > 0 ? `<div class="bar-fill" style="width:${pct(totals.sport)}%; background:var(--sport)"></div>` : ''}
         ${totals.play > 0 ? `<div class="bar-fill" style="width:${pct(totals.play)}%; background:var(--play)"></div>` : ''}
         ${totals.rest > 0 ? `<div class="bar-fill" style="width:${pct(totals.rest)}%; background:var(--rest)"></div>` : ''}
         ${totals.hole > 0 ? `<div class="bar-fill" style="width:${pct(totals.hole)}%; background:var(--hole)"></div>` : ''}
@@ -1400,6 +1436,10 @@ function renderReport(main) {
           <div class="text-lg font-bold" style="color:var(--study)">${totals.study} 枚</div>
         </div>
         <div class="card-compact" style="background:var(--subtle)">
+          <div class="text-xs muted">🏃 運動充電</div>
+          <div class="text-lg font-bold" style="color:var(--sport)">${totals.sport || 0} 枚</div>
+        </div>
+        <div class="card-compact" style="background:var(--subtle)">
           <div class="text-xs muted">🔵 盡情玩樂</div>
           <div class="text-lg font-bold" style="color:var(--play)">${totals.play} 枚</div>
         </div>
@@ -1407,9 +1447,11 @@ function renderReport(main) {
           <div class="text-xs muted">🟢 充電休息</div>
           <div class="text-lg font-bold" style="color:var(--rest)">${totals.rest} 枚</div>
         </div>
-        <div class="card-compact" style="background:var(--subtle)">
-          <div class="text-xs muted">⚫ 黑洞時間</div>
-          <div class="text-lg font-bold" style="color:var(--hole)">${totals.hole} 枚</div>
+        <div class="card-compact" style="background:var(--subtle); grid-column:1 / -1">
+          <div class="row">
+            <span class="text-xs muted">⚫ 黑洞時間（誠實覺察）</span>
+            <span class="text-base font-bold" style="color:var(--hole)">${totals.hole} 枚</span>
+          </div>
         </div>
       </div>
     </section>
@@ -1562,7 +1604,10 @@ function renderExam(main) {
                                   <span class="font-bold" style="color:${done === 0 ? 'var(--muted)' : 'var(--study)'}">${done} / ${target} 枚</span>
                                   ${
                                     !archived
-                                      ? `<button data-action="open-unit-config" data-exam="${esc(ex.id)}" data-sidx="${sIdx}" class="text-xs muted" style="text-decoration:underline">
+                                      ? `<button data-action="open-scope-calc" data-exam="${esc(ex.id)}" data-sidx="${sIdx}" class="text-xs font-semibold" style="color:var(--play)">
+                                           🧮 倒推
+                                         </button>
+                                         <button data-action="open-unit-config" data-exam="${esc(ex.id)}" data-sidx="${sIdx}" class="text-xs muted" style="text-decoration:underline">
                                            調整
                                          </button>`
                                       : ''
@@ -3149,8 +3194,9 @@ function renderAddSheet() {
         <button data-action="close-modal" class="pill pill-subtle">關閉</button>
       </div>
 
-      <div class="segmented" style="width:100%">
+      <div class="segmented-5" style="width:100%">
         <button data-action="sheet-set-type" data-type="study" class="${sheetType === 'study' ? 'active' : ''}">🟡 學習</button>
+        <button data-action="sheet-set-type" data-type="sport" class="${sheetType === 'sport' ? 'active' : ''}">🏃 運動</button>
         <button data-action="sheet-set-type" data-type="play" class="${sheetType === 'play' ? 'active' : ''}">🔵 玩樂</button>
         <button data-action="sheet-set-type" data-type="rest" class="${sheetType === 'rest' ? 'active' : ''}">🟢 休息</button>
         <button data-action="sheet-set-type" data-type="hole" class="${sheetType === 'hole' ? 'active' : ''}">⚫ 黑洞</button>
@@ -3571,6 +3617,8 @@ function renderCollectionModal() {
       const owned = col.owned[card.id] || null;
       const isEquipped = col.equippedCardId === card.id;
       const directCost = getDirectCost(card);
+      const tcg = getCardTcgSpec(card);
+      const showTcg = owned && card.ready && collectionCardViewMode === 'tcg';
 
       root.innerHTML = `
         <div class="sheet" data-stop-close="1">
@@ -3579,6 +3627,17 @@ function renderCollectionModal() {
             <div class="text-sm font-bold">${rMeta.icon} ${esc(card.name)}</div>
             <button data-action="close-modal" class="pill pill-subtle">關閉</button>
           </div>
+
+          ${
+            owned && card.ready
+              ? `
+                <div class="segmented" style="width:100%">
+                  <button data-action="col-set-view-mode" data-mode="art" class="${collectionCardViewMode === 'art' ? 'active' : ''}">🎨 純原圖賞析</button>
+                  <button data-action="col-set-view-mode" data-mode="tcg" class="${collectionCardViewMode === 'tcg' ? 'active' : ''}">🃏 TCG 閃卡模式</button>
+                </div>
+              `
+              : ''
+          }
 
           <div class="holo-stage" id="holo-viewer-stage">
             <div class="holo-card rarity-${card.rarity}" style="${!owned && !card.ready ? `background:${hero.bgGrad}` : ''}">
@@ -3591,14 +3650,52 @@ function renderCollectionModal() {
                        <div class="text-xs" style="color:rgba(226,232,240,0.75); max-width:200px">${esc(card.styleLabel)}<br/>畫完上傳後自動亮燈解禁！</div>
                      </div>`
               }
+              ${showTcg ? '<div class="tcg-holo-stars"></div>' : ''}
               <div class="holo-glare"></div>
-              <div class="col-slot-badge" style="top:12px; left:12px; font-size:0.78rem; padding:3px 9px; background:${rMeta.badgeBg}">
-                ${rMeta.short}${owned ? ` · ${'★'.repeat(owned.stars || 1)}` : ''}
-              </div>
-              <div class="holo-card-plate">
-                <div class="text-base font-bold">${esc(card.name)}</div>
-                <div class="text-xs" style="color:${rMeta.borderColor}">${esc(hero.name)} · ${esc(card.styleLabel)}${owned ? ` · ${esc(owned.serial)}` : ''}</div>
-              </div>
+              ${
+                showTcg
+                  ? `
+                    <div class="tcg-overlay">
+                      <div class="tcg-top-bar">
+                        <div class="row" style="gap:5px; min-width:0">
+                          <span class="tcg-stage-pill">${esc(tcg.stageLabel)}</span>
+                          <span style="font-size:0.84rem; font-weight:900; white-space:nowrap; overflow:hidden; text-overflow:ellipsis">
+                            ${esc(card.name.split('・')[0])}${tcg.isEx ? ` <em style="color:${rMeta.borderColor}">EX</em>` : ''}
+                          </span>
+                        </div>
+                        <span class="tcg-fp"><small style="font-size:0.55rem; opacity:0.8">FP</small>${tcg.fp} ${tcg.elem}</span>
+                      </div>
+                      <div class="tcg-moves-box">
+                        ${tcg.moves
+                          .map(
+                            (mv) => `
+                          <div class="tcg-move-row">
+                            <div class="tcg-move-head">
+                              <span>${mv.cost} ${esc(mv.name)}</span>
+                              <span style="color:${rMeta.borderColor}">${esc(mv.power)}</span>
+                            </div>
+                            <div class="tcg-move-desc">${esc(mv.desc)}</div>
+                          </div>
+                        `
+                          )
+                          .join('')}
+                        <div class="tcg-footer-bar">
+                          <span>S1 ${tcg.cardNo} · ${rMeta.short} ${'★'.repeat(owned.stars || 1)}</span>
+                          <span>${tcg.weakness} ｜ ${tcg.bonusTag}</span>
+                        </div>
+                      </div>
+                    </div>
+                  `
+                  : `
+                    <div class="col-slot-badge" style="top:12px; left:12px; font-size:0.78rem; padding:3px 9px; background:${rMeta.badgeBg}">
+                      ${rMeta.short}${owned ? ` · ${'★'.repeat(owned.stars || 1)}` : ''}
+                    </div>
+                    <div class="holo-card-plate">
+                      <div class="text-base font-bold">${esc(card.name)}</div>
+                      <div class="text-xs" style="color:${rMeta.borderColor}">${esc(hero.name)} · ${esc(card.styleLabel)}${owned ? ` · ${esc(owned.serial)}` : ''}</div>
+                    </div>
+                  `
+              }
             </div>
             <canvas class="holo-fx-canvas"></canvas>
             <div class="holo-quote-bubble">${esc(card.quote)}</div>
@@ -3616,11 +3713,11 @@ function renderCollectionModal() {
                   </button>
 
                   <div class="card-compact stack" style="background:var(--bg); border:1px solid var(--border); gap:8px">
-                    <div class="text-xs font-bold" style="color:var(--study)">📱 桌布下載 ＆ 🃏 7-11 實體閃卡輸出（全稀有度開放）</div>
+                    <div class="text-xs font-bold" style="color:var(--study)">📱 純圖桌布（選填） ＆ 🃏 寶可夢級 TCG 實體閃卡輸出</div>
                     <div style="display:grid; grid-template-columns:1fr 1fr; gap:7px">
-                      <button data-action="col-export-wallpaper" data-id="${esc(card.id)}" data-signed="0" class="btn btn-subtle text-xs" style="padding:9px 6px">📱 鎖屏桌布（純淨）</button>
-                      <button data-action="col-export-wallpaper" data-id="${esc(card.id)}" data-signed="1" class="btn btn-subtle text-xs" style="padding:9px 6px">📱 鎖屏桌布（編號）</button>
-                      <button data-action="col-export-print" data-id="${esc(card.id)}" data-twoup="0" class="btn btn-outline text-xs" style="padding:9px 6px">🃏 單張閃卡 63×88</button>
+                      <button data-action="col-export-wallpaper" data-id="${esc(card.id)}" data-signed="0" class="btn btn-subtle text-xs" style="padding:9px 6px">📱 純淨桌布</button>
+                      <button data-action="col-export-wallpaper" data-id="${esc(card.id)}" data-signed="1" class="btn btn-subtle text-xs" style="padding:9px 6px">📱 編號桌布</button>
+                      <button data-action="col-export-print" data-id="${esc(card.id)}" data-twoup="0" class="btn btn-outline text-xs" style="padding:9px 6px">🃏 TCG 閃卡 63×88</button>
                       <button data-action="col-export-print" data-id="${esc(card.id)}" data-twoup="1" class="btn btn-outline text-xs" style="padding:9px 6px">🖨️ ibon 4×6 雙卡</button>
                     </div>
                   </div>
@@ -3775,8 +3872,12 @@ function renderCollectionModal() {
       </div>
       <div class="card-compact stack" style="background:var(--bg); border:1px solid var(--border); gap:4px">
         <div class="row text-xs">
-          <span class="muted">🛡️ 今日存摺入帳額度（防洗幣護欄）</span>
+          <span class="muted">🛡️ 今日存摺總入帳額度（防洗幣護欄）</span>
           <strong style="color:var(--text)">${pb.todayPassbookEarned} / ${PASSBOOK_DAILY_CAP} 枚</strong>
+        </div>
+        <div class="row text-xs">
+          <span class="muted">🏃 今日運動換存摺額度（上限 4 枚）</span>
+          <strong style="color:var(--sport)">${pb.todaySportPassbook} / ${SPORT_DAILY_PASSBOOK_CAP} 枚</strong>
         </div>
         <div class="row text-xs">
           <span class="muted">⚡ 專注計時認證總次數（享雙倍加碼）</span>
@@ -3910,6 +4011,427 @@ function renderResetModal() {
   `;
 }
 
+/* ---------- Modal: v4.3 Week Planner Board ---------- */
+function openWeekPlannerModal(mondayKey = null) {
+  weekPlannerMondayKey = mondayKey || getMondayOfWeek(currentDateKey);
+  weekQuickSlotSubId = null;
+  weekMoveTaskCtx = null;
+  renderWeekPlannerModal();
+  showModal({ top: false });
+}
+
+function renderWeekPlannerModal() {
+  const root = document.getElementById('modal-root');
+  root.dataset.modalKind = 'week-planner';
+  const ov = computeWeekPlanOverview(appState, weekPlannerMondayKey);
+  const monDt = parseDateKey(ov.weekKeys[0]);
+  const sunDt = parseDateKey(ov.weekKeys[6]);
+  const weekRangeLabel = `${monDt.getMonth() + 1}/${monDt.getDate()}（一）– ${sunDt.getMonth() + 1}/${sunDt.getDate()}（日）`;
+  const capPct = ov.totalWeekFreeCoins > 0 ? Math.min(100, Math.round((ov.totalWeekPlannedCoins / ov.totalWeekFreeCoins) * 100)) : 0;
+
+  // Quick-slot helper when a user taps a subject pill
+  let quickSlotHtml = '';
+  if (weekQuickSlotSubId) {
+    const sub = getSubjectById(weekQuickSlotSubId, appState);
+    const curTarget = ov.subjectRows.find((r) => r.id === weekQuickSlotSubId)?.target || 0;
+    quickSlotHtml = `
+      <div class="card-compact stack" style="background:var(--bg); border:1.5px solid var(--study); gap:8px">
+        <div class="row">
+          <span class="text-xs font-bold" style="color:var(--study)">要把「${sub.icon} ${esc(sub.name)}（+1 枚）」塞進這週哪一天？</span>
+          <button data-action="week-cancel-move" class="text-xs muted">取消</button>
+        </div>
+        <div class="row-wrap" style="gap:6px">
+          ${ov.days
+            .filter((d) => !d.isChill)
+            .map(
+              (d) => `
+              <button data-action="week-slot-to-day" data-sub="${esc(sub.id)}" data-day="${d.key}" class="pill pill-subtle" style="padding:5px 10px">
+                週${d.weekdayLabel}（剩${d.remainingCoins}）
+              </button>
+            `
+            )
+            .join('')}
+        </div>
+        <div class="row" style="padding-top:6px; border-top:1px solid var(--border)">
+          <span class="text-xs muted">選填本週 ${esc(sub.name)} 目標金幣（0＝不設）：</span>
+          <div class="row" style="gap:5px">
+            <button data-action="week-edit-target" data-sub="${esc(sub.id)}" data-val="${Math.max(0, curTarget - 1)}" class="btn-icon" style="width:28px; height:28px">−</button>
+            <strong class="text-xs" style="min-width:34px; text-align:center">${curTarget} 枚</strong>
+            <button data-action="week-edit-target" data-sub="${esc(sub.id)}" data-val="${Math.min(30, curTarget + 1)}" class="btn-icon" style="width:28px; height:28px">＋</button>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  // Quick-move helper when a user taps a task chip
+  let moveTaskHtml = '';
+  if (weekMoveTaskCtx) {
+    const srcDay = appState.days?.[weekMoveTaskCtx.fromDateKey];
+    const srcTask = srcDay?.tasks?.find((t) => t.id === weekMoveTaskCtx.taskId);
+    if (srcTask) {
+      moveTaskHtml = `
+        <div class="card-compact stack" style="background:var(--bg); border:1.5px solid var(--play); gap:8px">
+          <div class="row">
+            <span class="text-xs font-bold" style="color:var(--play)">📅 調整任務：「${esc(srcTask.title.slice(0, 22))}」</span>
+            <button data-action="week-cancel-move" class="text-xs muted">取消</button>
+          </div>
+          <div class="text-xs muted">點選這週別天即可一鍵挪過去（免刪掉重打！）：</div>
+          <div class="row-wrap" style="gap:6px">
+            ${ov.days
+              .filter((d) => d.key !== weekMoveTaskCtx.fromDateKey && !d.isChill)
+              .map(
+                (d) => `
+                <button data-action="week-move-task-to-day" data-day="${d.key}" class="pill pill-subtle" style="padding:5px 10px">
+                  挪去週${d.weekdayLabel}（剩${d.remainingCoins}）
+                </button>
+              `
+              )
+              .join('')}
+            <button data-action="week-delete-task" class="pill" style="padding:5px 10px; border-color:var(--holiday); color:var(--holiday)">🗑️ 移除</button>
+          </div>
+        </div>
+      `;
+    }
+  }
+
+  root.innerHTML = `
+    <div class="sheet" data-stop-close="1">
+      <div class="row" style="padding-bottom:8px; border-bottom:1px solid var(--border)">
+        <div>
+          <div class="text-base font-bold">🗓️ 週計畫總覽板</div>
+          <div class="text-xs muted">看整週各科配比，點 2 下輕鬆塞進空檔或挪去別天</div>
+        </div>
+        <button data-action="close-modal" class="pill pill-subtle">關閉</button>
+      </div>
+
+      <!-- Week Navigator -->
+      <div class="row">
+        <button data-action="week-shift" data-delta="-1" class="btn-icon" aria-label="上一週">‹</button>
+        <div class="text-sm font-bold">${esc(weekRangeLabel)}</div>
+        <div class="row" style="gap:5px">
+          <button data-action="week-go-current" class="pill pill-subtle" style="padding:5px 9px">本週</button>
+          <button data-action="week-shift" data-delta="1" class="btn-icon" aria-label="下一週">›</button>
+        </div>
+      </div>
+
+      <!-- Capacity & Reality Health Check -->
+      <div class="card-compact stack" style="background:var(--bg); border:1px solid var(--border); gap:6px">
+        <div class="row text-xs">
+          <span>本週已排 <strong style="color:var(--study)">${ov.totalWeekPlannedCoins}</strong> / 可用自由金幣 <strong>${ov.totalWeekFreeCoins} 枚</strong></span>
+          <span class="muted">🟡${ov.totalWeekStudyPlanned} 🩵${ov.totalWeekSportPlanned} 🔵${ov.totalWeekPlayPlanned}</span>
+        </div>
+        <div class="bar-track" style="height:8px">
+          <div class="bar-fill" style="width:${capPct}%; background:${ov.totalWeekPlannedCoins > ov.totalWeekFreeCoins ? 'var(--holiday)' : 'var(--study)'}"></div>
+        </div>
+        ${
+          ov.isOverloaded
+            ? `<div class="text-xs font-semibold" style="color:var(--holiday)">⚠️ 本週各科總目標（${ov.totalTargetDemand} 枚）超過實際可用自由金幣（${ov.totalWeekFreeCoins} 枚）——建議先保主科或放寬目標，別排不可能的超人課表！</div>`
+            : ''
+        }
+      </div>
+
+      <!-- Subject Ratio Pills (tap to quick-slot or set target) -->
+      <div class="stack" style="gap:6px">
+        <div class="row">
+          <span class="text-xs font-semibold muted">整週各科配比（點科目可快塞或調目標）</span>
+        </div>
+        <div class="row-wrap" style="gap:6px">
+          ${ov.subjectRows
+            .map((r) => {
+              const isMet = r.target > 0 && r.planned >= r.target;
+              const isNeed = r.target > 0 && r.planned < r.target;
+              return `
+                <button data-action="week-pick-sub-slot" data-sub="${esc(r.id)}"
+                  class="week-target-pill ${isMet ? 'met' : isNeed ? 'need' : ''}"
+                  style="${weekQuickSlotSubId === r.id ? 'border-color:var(--study); background:var(--subtle)' : ''}">
+                  <span>${r.icon} ${esc(r.name)}</span>
+                  <span>${r.target > 0 ? `${r.planned}/${r.target}${isMet ? ' ✓' : ''}` : `${r.planned}枚`}</span>
+                </button>
+              `;
+            })
+            .join('')}
+          <span class="week-target-pill" style="border-color:var(--sport); color:var(--sport)">🏃 運動 ${ov.totalWeekSportPlanned}枚</span>
+        </div>
+      </div>
+
+      ${quickSlotHtml}
+      ${moveTaskHtml}
+
+      <!-- One-Tap Smart Fill & Calendar Reminder -->
+      <div style="display:grid; grid-template-columns:1fr auto; gap:8px">
+        <button data-action="week-auto-fill" class="btn btn-primary text-xs" style="padding:10px 12px">
+          ✨ 幫我排這週剩下幾天
+        </button>
+        <button data-action="open-ics-modal" class="btn btn-subtle text-xs" style="padding:10px 12px">
+          🔔 加行事曆提醒
+        </button>
+      </div>
+
+      <!-- 7-Day Vertical List -->
+      <div class="stack" style="gap:8px">
+        ${ov.days
+          .map((d) => {
+            const dt = parseDateKey(d.key);
+            const dayTag = getCalendarDayTag(d.key);
+            return `
+              <div class="week-day-row ${d.isToday ? 'is-today' : ''}">
+                <div class="row">
+                  <div class="row-wrap" style="gap:6px">
+                    <span class="text-sm font-bold" style="${dayTag.isRedDay ? 'color:var(--holiday)' : ''}">
+                      週${d.weekdayLabel} ${dt.getMonth() + 1}/${dt.getDate()}${d.isToday ? '（今天）' : ''}
+                    </span>
+                    ${dayTag.isNationalHoliday ? `<span class="tag" style="color:var(--holiday)">${esc(dayTag.shortLabel)}</span>` : ''}
+                    ${d.isChill ? '<span class="tag" style="color:var(--rest)">🌴 放飛日</span>' : `<span class="text-xs muted">已排 ${d.usedCoins}/${d.freeCoins} 枚</span>`}
+                  </div>
+                  ${
+                    !d.isChill
+                      ? `<button data-action="week-open-add-for-day" data-day="${d.key}" class="pill pill-subtle" style="padding:3px 9px; font-size:0.74rem">＋ 塞這天</button>`
+                      : ''
+                  }
+                </div>
+                ${
+                  d.tasks.length
+                    ? `<div class="row-wrap" style="gap:5px">
+                         ${d.tasks
+                           .map((t) => {
+                             const cVar = getTypeColorVar(t.type);
+                             return `
+                               <button data-action="week-tap-task" data-day="${d.key}" data-tid="${esc(t.id)}"
+                                 class="week-task-chip ${t.done ? 'done' : ''}"
+                                 style="border-color:${cVar}">
+                                 <span style="color:${cVar}">${t.done ? '✓' : '●'}</span>
+                                 <span>${esc(getTaskLabel(t).replace(/^.+?\s/, ''))} ${t.coins}</span>
+                               </button>
+                             `;
+                           })
+                           .join('')}
+                       </div>`
+                    : `<div class="text-xs muted">${d.isChill ? '安心充電休息日' : '尚無安排・點右側「＋ 塞這天」快速加入'}</div>`
+                }
+              </div>
+            `;
+          })
+          .join('')}
+      </div>
+    </div>
+  `;
+}
+
+/* ---------- Modal: v4.3 Scope-to-Weekly-Coins Calculator (Progressive inside Exam Radar) ---------- */
+function openScopeCalcModal(examId, sIdx) {
+  const ex = appState.exams.find((x) => x.id === examId);
+  const subItem = ex?.subjects?.[Number(sIdx)];
+  if (!ex || !subItem) return;
+  const meta = getSubjectById(subItem.subjectId, appState);
+  const initRem = Number(subItem.scopeRemaining) || 12;
+  const initUnit = subItem.scopeUnit || '回';
+  const initRate = Number(subItem.scopeRate) || (initUnit === '頁' ? 5 : 2);
+
+  const root = document.getElementById('modal-root');
+  root.dataset.modalKind = 'scope-calc';
+
+  const renderPreviewText = (rem, unit, rate) => {
+    const res = computeScopeWeeklySuggestion({
+      remainingAmount: rem,
+      unit,
+      rate,
+      examDateKey: ex.date
+    });
+    return `
+      <div class="text-xs muted">距離「${esc(ex.name)}」還剩 <strong>${res.daysLeft} 天（約 ${res.weeksLeft} 週）</strong></div>
+      <div class="text-base font-bold" style="color:var(--study); margin-top:4px">
+        👉 這週只要排 ${res.weeklyCoins} 枚金幣（約 ${(res.weeklyCoins * 0.5).toFixed(1).replace(/\.0$/, '')} 小時）
+      </div>
+      <div class="text-xs muted" style="margin-top:2px">
+        對應每週推進約 <strong>${res.weeklyAmount} ${esc(unit)}</strong>，就能在考前穩穩刷完！（套用後會自動同步進「🗓️ 週計畫總覽板」）
+      </div>
+    `;
+  };
+
+  root.innerHTML = `
+    <form id="scope-calc-form" class="sheet" data-stop-close="1">
+      <div class="row" style="padding-bottom:8px; border-bottom:1px solid var(--border)">
+        <div class="text-base font-bold">🧮 講義／範圍倒推小幫手（${meta.icon} ${esc(meta.name)}）</div>
+        <button type="button" data-action="close-modal" class="pill pill-subtle">取消</button>
+      </div>
+
+      <div class="text-xs muted" style="line-height:1.55">
+        不用輸入 100 個單元名稱！只要填 2 個數字，系統就幫你把剩餘頁數／回數換算成「這週該排幾枚金幣」。
+      </div>
+
+      <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px">
+        <div class="stack" style="gap:5px">
+          <label class="text-xs font-semibold muted">這科總共還剩多少？</label>
+          <input id="sc-rem" class="input" type="number" min="1" max="2000" step="1" value="${initRem}" required />
+        </div>
+        <div class="stack" style="gap:5px">
+          <label class="text-xs font-semibold muted">單位</label>
+          <select id="sc-unit" class="input">
+            <option value="回" ${initUnit === '回' ? 'selected' : ''}>回（題本／模擬回）</option>
+            <option value="單元" ${initUnit === '單元' ? 'selected' : ''}>單元（章節）</option>
+            <option value="頁" ${initUnit === '頁' ? 'selected' : ''}>頁（總複習講義頁數）</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="stack" style="gap:5px">
+        <label id="sc-rate-label" class="text-xs font-semibold muted">
+          ${initUnit === '頁' ? '每 1 枚金幣（30 分鐘）大約可念幾頁？' : `每 1 ${initUnit}大約需要幾枚金幣（1 枚＝30 分鐘）？`}
+        </label>
+        <input id="sc-rate" class="input" type="number" min="0.5" max="100" step="0.5" value="${initRate}" required />
+        <div class="text-xs muted">💡 不確定自己速度？先開計時器寫 1 枚金幣（30 分鐘）實測，隨時可以回來改！</div>
+      </div>
+
+      <div id="sc-preview" class="card-compact" style="background:var(--bg); border:1.5px solid var(--study)">
+        ${renderPreviewText(initRem, initUnit, initRate)}
+      </div>
+
+      <button type="submit" class="btn btn-primary" style="padding:12px">套用為本週建議目標 ✓</button>
+    </form>
+  `;
+  showModal({ top: true });
+
+  const remEl = document.getElementById('sc-rem');
+  const unitEl = document.getElementById('sc-unit');
+  const rateEl = document.getElementById('sc-rate');
+  const rateLabel = document.getElementById('sc-rate-label');
+  const previewEl = document.getElementById('sc-preview');
+
+  const updatePreview = () => {
+    const u = unitEl.value;
+    rateLabel.textContent = u === '頁' ? '每 1 枚金幣（30 分鐘）大約可念幾頁？' : `每 1 ${u}大約需要幾枚金幣（1 枚＝30 分鐘）？`;
+    previewEl.innerHTML = renderPreviewText(Number(remEl.value), u, Number(rateEl.value));
+  };
+
+  unitEl.onchange = () => {
+    rateEl.value = unitEl.value === '頁' ? 5 : 2;
+    updatePreview();
+  };
+  remEl.oninput = updatePreview;
+  rateEl.oninput = updatePreview;
+
+  document.getElementById('scope-calc-form').onsubmit = (e) => {
+    e.preventDefault();
+    const rem = Math.max(1, Number(remEl.value) || 1);
+    const u = unitEl.value;
+    const rate = Math.max(0.5, Number(rateEl.value) || 1);
+    const res = computeScopeWeeklySuggestion({
+      remainingAmount: rem,
+      unit: u,
+      rate,
+      examDateKey: ex.date
+    });
+    subItem.scopeRemaining = rem;
+    subItem.scopeUnit = u;
+    subItem.scopeRate = rate;
+    subItem.weeklyTarget = res.weeklyCoins;
+    subItem.note = `倒推：剩 ${rem} ${u} → 建議每週 ${res.weeklyCoins} 枚（約 ${res.weeklyAmount} ${u}/週）`;
+    if (!appState.settings.weeklyTargets || typeof appState.settings.weeklyTargets !== 'object') {
+      appState.settings.weeklyTargets = {};
+    }
+    appState.settings.weeklyTargets[subItem.subjectId] = res.weeklyCoins;
+    closeModal();
+    saveAndRender();
+    showToast(`🧮 已套用！${meta.name}本週建議目標已同步為 ${res.weeklyCoins} 枚`);
+  };
+}
+
+/* ---------- Modal: v4.3 Native Phone Calendar Reminder (.ics) ---------- */
+function openIcsReminderModal(dateKey = currentDateKey) {
+  const day = getOrInitDay(appState, dateKey);
+  const studyTitles = (day.tasks || [])
+    .filter((t) => !t.done && (t.type === 'study' || t.type === 'sport'))
+    .slice(0, 3)
+    .map((t) => `${getTaskLabel(t)} ${t.coins}枚`)
+    .join('、');
+  const defaultTitle = studyTitles ? `🪙 金幣開工：${studyTitles}` : '🪙 金幣時間：開始今天第一枚 0.5 暖身！';
+
+  const root = document.getElementById('modal-root');
+  root.dataset.modalKind = 'ics-reminder';
+  root.innerHTML = `
+    <form id="ics-reminder-form" class="sheet" data-stop-close="1">
+      <div class="row" style="padding-bottom:8px; border-bottom:1px solid var(--border)">
+        <div class="text-base font-bold">🔔 加到手機行事曆提醒（原生鬧鐘必響）</div>
+        <button type="button" data-action="close-modal" class="pill pill-subtle">關閉</button>
+      </div>
+
+      <div class="text-xs muted" style="line-height:1.55">
+        網頁版關掉後不會亂跳推播打擾你；如果想在指定時間準時收到 iPhone／Android 原生提醒，可自選時間加入手機行事曆（內含回連金幣時間的網址）。
+      </div>
+
+      <div class="stack" style="gap:5px">
+        <label class="text-xs font-semibold muted">提醒標題</label>
+        <input id="ics-title" class="input" type="text" maxlength="60" value="${esc(defaultTitle)}" required />
+      </div>
+
+      <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px">
+        <div class="stack" style="gap:5px">
+          <label class="text-xs font-semibold muted">日期</label>
+          <input id="ics-date" class="input" type="date" value="${esc(dateKey)}" required />
+        </div>
+        <div class="stack" style="gap:5px">
+          <label class="text-xs font-semibold muted">預計開工時間</label>
+          <input id="ics-time" class="input" type="time" value="19:30" required />
+        </div>
+      </div>
+
+      <div class="stack" style="gap:5px">
+        <label class="text-xs font-semibold muted">預計專注長度</label>
+        <select id="ics-dur" class="input">
+          <option value="15">15 分鐘（0.5 枚暖身）</option>
+          <option value="30" selected>30 分鐘（1 枚完整金幣）</option>
+          <option value="60">60 分鐘（2 枚金幣）</option>
+        </select>
+      </div>
+
+      <button type="submit" class="btn btn-primary" style="padding:12px">📅 產生行事曆提醒檔（.ics）</button>
+    </form>
+  `;
+  showModal({ top: true });
+
+  document.getElementById('ics-reminder-form').onsubmit = async (e) => {
+    e.preventDefault();
+    const title = document.getElementById('ics-title').value.trim() || '🪙 金幣時間開工提醒';
+    const dKey = document.getElementById('ics-date').value || formatDateKey();
+    const tVal = document.getElementById('ics-time').value || '19:30';
+    const dur = Number(document.getElementById('ics-dur').value) || 30;
+    const icsText = buildCalendarIcsContent({
+      title,
+      dateKey: dKey,
+      timeHHMM: tVal,
+      durationMinutes: dur
+    });
+    const blob = new Blob([icsText], { type: 'text/calendar;charset=utf-8' });
+    const filename = `cointime-reminder-${dKey}.ics`;
+
+    if (typeof File !== 'undefined' && navigator.share && navigator.canShare) {
+      const file = new File([blob], filename, { type: 'text/calendar' });
+      try {
+        if (navigator.canShare({ files: [file] })) {
+          await navigator.share({ files: [file] });
+          closeModal();
+          showToast('🔔 已開啟分享，點「加入行事曆」即可準時響鈴！');
+          return;
+        }
+      } catch (err) {
+        if (err?.name === 'AbortError') return;
+      }
+    }
+
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 4000);
+    closeModal();
+    showToast('🔔 已下載行事曆提醒檔（.ics），點開即可加入手機原生提醒！');
+  };
+}
+
 function openManualModal() {
   const root = document.getElementById('modal-root');
   delete root.dataset.modalKind;
@@ -3963,11 +4485,11 @@ function openManualModal() {
         </div>
 
         <div class="card-compact stack" style="background:var(--bg); border:1px solid var(--border); gap:4px">
-          <div class="text-sm font-bold" style="color:var(--study)">6. ✨ 星穹收藏館・專注認證・三段式重置</div>
+          <div class="text-sm font-bold" style="color:var(--study)">6. ✨ 星穹收藏館・運動金幣・週計畫與防鎖屏</div>
           <div class="text-xs muted" style="line-height:1.65">
-            • 開啟遊戲風格後，完成學習金幣會同時增加 <strong>🏆 生涯累計</strong>（永不扣減）與 <strong>💰 金幣存摺</strong>（每日上限 14 枚），可用來開啟 15 枚盲盒或直購原創高階收藏卡！<br/>
-            • 用「<strong>▶ 專注倒數</strong>」完整跑完可獲得陪讀夥伴 👏 拍拍手慶祝與 <strong>⚡ 專注認證加碼金幣</strong>；解鎖的卡片不分稀有度都可一鍵匯出 iPhone 鎖屏桌布與 7-11 ibon 實體閃卡。<br/>
-            • 若剛開始試玩想重來，到「⚙️ 設定 → <strong>🔄 試玩歸零</strong>」可只重置今日，或清空試玩紀錄重新起跑。
+            • 開啟遊戲風格後，完成學習金幣與 <strong>🏃 運動金幣</strong>（運動每日存摺子上限 4 枚，總上限 14 枚）皆可累積存摺開盲盒或直購原創收藏卡；解鎖卡片不分稀有度都支援切換「<strong>🃏 寶可夢級 TCG 閃卡</strong>」與匯出 7-11 ibon 實體卡！<br/>
+            • 點今日頂端「<strong>🗓️ 週計畫</strong>」可俯瞰整週七天、一鍵把任務挪去別天、用考試「<strong>🧮 倒推</strong>」自動算出每週建議金幣，或按「<strong>🔔 提醒</strong>」加進手機行事曆。<br/>
+            • 專注計時支援「<strong>💡 保持螢幕常亮</strong>」開關，跑完即獲陪讀夥伴 👏 拍拍手與 <strong>⚡ 專注認證加碼</strong>；試玩想重來可到設定選「<strong>🔄 三段式重置</strong>」。
           </div>
         </div>
       </div>
@@ -4031,6 +4553,7 @@ function startFocusForTask(taskId) {
   activeTimerTaskId = taskId;
   activeTimerFinishedHalf = false;
   activeTimerCelebration = null;
+  focusTimer.setKeepScreenAwake(appState.settings.keepScreenAwake !== false);
   const durationSec = Math.round((Number(task.coins) || 0.5) * 30 * 60);
   focusTimer.start(durationSec);
   renderTimerOverlay();
@@ -4171,9 +4694,13 @@ function renderTimerOverlay() {
     return;
   }
 
+  const keepAwake = appState.settings.keepScreenAwake !== false;
   root.innerHTML = `
-    <div class="row" style="width:100%; max-width:440px">
-      <span class="pill pill-subtle">專注鑄幣中・把手機安心放桌上</span>
+    <div class="row" style="width:100%; max-width:440px; gap:6px">
+      <button data-action="timer-toggle-wakelock" class="pill pill-subtle" style="${keepAwake ? 'border-color:var(--study); color:var(--study)' : ''}" title="切換倒數時手機是否保持螢幕常亮">
+        ${keepAwake ? '💡 常亮中' : '🌙 可休眠'}
+      </button>
+      <span class="text-xs muted" style="flex:1; text-align:center">安心放書桌上專注</span>
       <button data-action="timer-close" class="pill pill-subtle">返回</button>
     </div>
 
@@ -4815,6 +5342,144 @@ document.addEventListener('click', async (e) => {
       collectionInspectCardId = btn.dataset.id;
       renderCollectionModal();
       break;
+
+    case 'col-set-view-mode':
+      collectionCardViewMode = btn.dataset.mode === 'tcg' ? 'tcg' : 'art';
+      renderCollectionModal();
+      break;
+
+    case 'open-week-planner':
+      openWeekPlannerModal();
+      break;
+
+    case 'week-shift':
+      weekPlannerMondayKey = shiftDateKey(weekPlannerMondayKey, (Number(btn.dataset.delta) || 0) * 7);
+      weekQuickSlotSubId = null;
+      weekMoveTaskCtx = null;
+      renderWeekPlannerModal();
+      break;
+
+    case 'week-go-current':
+      weekPlannerMondayKey = getMondayOfWeek(formatDateKey());
+      weekQuickSlotSubId = null;
+      weekMoveTaskCtx = null;
+      renderWeekPlannerModal();
+      break;
+
+    case 'week-pick-sub-slot':
+      weekMoveTaskCtx = null;
+      weekQuickSlotSubId = weekQuickSlotSubId === btn.dataset.sub ? null : btn.dataset.sub;
+      renderWeekPlannerModal();
+      break;
+
+    case 'week-slot-to-day': {
+      const sub = getSubjectById(btn.dataset.sub, appState);
+      const targetDay = getOrInitDay(appState, btn.dataset.day);
+      const card = sub.cards.find((c) => c.coins === 1) || sub.cards[0];
+      targetDay.tasks.push({
+        id: `t-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        type: 'study',
+        subjectId: sub.id,
+        subjectNameSnapshot: sub.name,
+        cramSub: '',
+        title: card.title,
+        coins: 1,
+        done: false,
+        countsExam: true
+      });
+      storage.saveState(appState);
+      renderAll();
+      renderWeekPlannerModal();
+      showToast(`✨ 已把「${sub.icon} ${sub.name} 1 枚」塞進 ${btn.dataset.day.slice(5)}！`);
+      break;
+    }
+
+    case 'week-edit-target': {
+      if (!appState.settings.weeklyTargets || typeof appState.settings.weeklyTargets !== 'object') {
+        appState.settings.weeklyTargets = {};
+      }
+      appState.settings.weeklyTargets[btn.dataset.sub] = Math.max(0, Number(btn.dataset.val) || 0);
+      storage.saveState(appState);
+      renderWeekPlannerModal();
+      break;
+    }
+
+    case 'week-open-add-for-day':
+      currentDateKey = btn.dataset.day;
+      closeModal();
+      renderAll();
+      openAddSheet();
+      break;
+
+    case 'week-tap-task':
+      weekQuickSlotSubId = null;
+      weekMoveTaskCtx = { fromDateKey: btn.dataset.day, taskId: btn.dataset.tid };
+      renderWeekPlannerModal();
+      break;
+
+    case 'week-move-task-to-day': {
+      if (!weekMoveTaskCtx) return;
+      const fromDay = appState.days?.[weekMoveTaskCtx.fromDateKey];
+      const idx = fromDay?.tasks?.findIndex((t) => t.id === weekMoveTaskCtx.taskId);
+      if (fromDay && idx >= 0) {
+        const [moved] = fromDay.tasks.splice(idx, 1);
+        const toDay = getOrInitDay(appState, btn.dataset.day);
+        toDay.tasks.push(moved);
+        weekMoveTaskCtx = null;
+        storage.saveState(appState);
+        renderAll();
+        renderWeekPlannerModal();
+        showToast(`📅 已挪到 ${btn.dataset.day.slice(5)}！`);
+      }
+      break;
+    }
+
+    case 'week-delete-task': {
+      if (!weekMoveTaskCtx) return;
+      const fromDay = appState.days?.[weekMoveTaskCtx.fromDateKey];
+      if (fromDay && Array.isArray(fromDay.tasks)) {
+        fromDay.tasks = fromDay.tasks.filter((t) => t.id !== weekMoveTaskCtx.taskId);
+      }
+      weekMoveTaskCtx = null;
+      storage.saveState(appState);
+      renderAll();
+      renderWeekPlannerModal();
+      showToast('🗑️ 已從這週移除任務');
+      break;
+    }
+
+    case 'week-cancel-move':
+      weekQuickSlotSubId = null;
+      weekMoveTaskCtx = null;
+      renderWeekPlannerModal();
+      break;
+
+    case 'week-auto-fill': {
+      const res = generateRemainingWeekPlan(appState, weekPlannerMondayKey);
+      storage.saveState(appState);
+      renderAll();
+      renderWeekPlannerModal();
+      showToast(res.msg);
+      break;
+    }
+
+    case 'open-scope-calc':
+      openScopeCalcModal(btn.dataset.exam, btn.dataset.sidx);
+      break;
+
+    case 'open-ics-modal':
+      openIcsReminderModal(currentDateKey);
+      break;
+
+    case 'timer-toggle-wakelock': {
+      const next = !(appState.settings.keepScreenAwake !== false);
+      appState.settings.keepScreenAwake = next;
+      focusTimer.setKeepScreenAwake(next);
+      storage.saveState(appState);
+      renderTimerOverlay();
+      showToast(next ? '💡 倒數期間將盡力保持螢幕常亮' : '🌙 已允許倒數時自動休眠省電');
+      break;
+    }
 
     case 'col-back-gallery':
       collectionInspectCardId = null;

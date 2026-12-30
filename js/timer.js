@@ -12,6 +12,54 @@ export class FocusTimer {
     this.totalSeconds = 0;
     this.running = false;
     this.intervalId = null;
+    this.keepScreenAwake = true;
+    this.wakeLockSentinel = null;
+    this._onVisibilityChange = () => {
+      if (document.visibilityState === 'visible' && this.running && this.keepScreenAwake) {
+        this.requestWakeLock();
+      }
+    };
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', this._onVisibilityChange);
+    }
+  }
+
+  isWakeLockSupported() {
+    return typeof navigator !== 'undefined' && Boolean(navigator.wakeLock && navigator.wakeLock.request);
+  }
+
+  setKeepScreenAwake(enabled) {
+    this.keepScreenAwake = Boolean(enabled);
+    if (this.keepScreenAwake && this.running) {
+      this.requestWakeLock();
+    } else {
+      this.releaseWakeLock();
+    }
+  }
+
+  async requestWakeLock() {
+    if (!this.keepScreenAwake || !this.isWakeLockSupported()) return false;
+    try {
+      if (this.wakeLockSentinel && !this.wakeLockSentinel.released) return true;
+      this.wakeLockSentinel = await navigator.wakeLock.request('screen');
+      this.wakeLockSentinel.addEventListener('release', () => {
+        this.wakeLockSentinel = null;
+      });
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  async releaseWakeLock() {
+    try {
+      if (this.wakeLockSentinel && !this.wakeLockSentinel.released) {
+        await this.wakeLockSentinel.release();
+      }
+    } catch {
+      // 忽略釋放錯誤
+    }
+    this.wakeLockSentinel = null;
   }
 
   start(durationSeconds) {
@@ -19,6 +67,7 @@ export class FocusTimer {
     this.remainingSeconds = durationSeconds;
     this.endTimestamp = Date.now() + durationSeconds * 1000;
     this.running = true;
+    this.requestWakeLock();
     this._startLoop();
   }
 
@@ -27,6 +76,7 @@ export class FocusTimer {
     this.remainingSeconds = extraSeconds;
     this.endTimestamp = Date.now() + extraSeconds * 1000;
     this.running = true;
+    this.requestWakeLock();
     this._startLoop();
   }
 
@@ -36,12 +86,14 @@ export class FocusTimer {
     this.running = false;
     clearInterval(this.intervalId);
     this.intervalId = null;
+    this.releaseWakeLock();
   }
 
   resume() {
     if (this.running || this.remainingSeconds <= 0) return;
     this.endTimestamp = Date.now() + this.remainingSeconds * 1000;
     this.running = true;
+    this.requestWakeLock();
     this._startLoop();
   }
 
@@ -49,6 +101,7 @@ export class FocusTimer {
     this.running = false;
     clearInterval(this.intervalId);
     this.intervalId = null;
+    this.releaseWakeLock();
   }
 
   _syncRemaining() {

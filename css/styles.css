@@ -12,6 +12,8 @@
   --muted: #9AA9BE;
   --study: #E5AE44;
   --study-ink: #1B1508;
+  --sport: #2DD4BF;
+  --sport-ink: #07221F;
   --play: #5BA3E6;
   --play-ink: #0D1B2A;
   --rest: #52B788;
@@ -42,15 +44,19 @@ html[data-font="xlarge"] {
   font-size: 20px;
 }
 
-/* ---------- Mode-Specific Eye-Care Holiday Red ---------- */
+/* ---------- Mode-Specific Eye-Care Holiday Red & Sport Teal ---------- */
 body[data-mode="day"] {
   --holiday: #C84B31;
   --holiday-bg: rgba(200, 75, 49, 0.08);
+  --sport: #0D9488;
+  --sport-ink: #F4FFFE;
 }
 
 body[data-mode="night"] {
   --holiday: #FF8A7A;
   --holiday-bg: rgba(255, 138, 122, 0.14);
+  --sport: #2DD4BF;
+  --sport-ink: #07221F;
 }
 
 /* ---------- Day Palettes ---------- */
@@ -136,6 +142,8 @@ body[data-palette="deep-navy"] {
   --muted: #9BAAC0;
   --study: #E5AE44;
   --study-ink: #1B1508;
+  --sport: #2DD4BF;
+  --sport-ink: #07221F;
   --play: #5BA3E6;
   --play-ink: #0D1B2A;
   --rest: #52B788;
@@ -766,6 +774,9 @@ button {
 
 .coin-token.type-study { border-color: var(--study); color: var(--study); }
 .coin-token.type-study.done { background-color: var(--study); color: var(--study-ink); }
+
+.coin-token.type-sport { border-color: var(--sport); color: var(--sport); }
+.coin-token.type-sport.done { background-color: var(--sport); color: var(--sport-ink); }
 
 .coin-token.type-play { border-color: var(--play); color: var(--play); }
 .coin-token.type-play.done { background-color: var(--play); color: var(--play-ink); }
@@ -1982,4 +1993,191 @@ button {
   0%, 100% { transform: translateY(0) scale(1); }
   40% { transform: translateY(-8px) scale(1.05); }
   65% { transform: translateY(-2px) scale(0.98); }
+}
+
+/* ---------- v4.3 Week Planner Board ---------- */
+.week-strip-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.week-target-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  font-size: 0.76rem;
+  font-weight: 700;
+  background-color: var(--bg);
+  border: 1.5px solid var(--border);
+  color: var(--text);
+  touch-action: manipulation;
+}
+
+.week-target-pill.met {
+  border-color: var(--rest);
+  color: var(--rest);
+}
+
+.week-target-pill.need {
+  border-color: var(--study);
+}
+
+.week-day-row {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 10px 11px;
+  border-radius: 14px;
+  background-color: var(--bg);
+  border: 1.5px solid var(--border);
+}
+
+.week-day-row.is-today {
+  border-color: var(--study);
+}
+
+.week-task-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 8px;
+  border-radius: 9px;
+  font-size: 0.74rem;
+  font-weight: 700;
+  background-color: var(--card);
+  border: 1px solid var(--border);
+  color: var(--text);
+  max-width: 100%;
+  touch-action: manipulation;
+}
+
+.week-task-chip.done {
+  opacity: 0.65;
+  text-decoration: line-through;
+}
+
+/* ---------- v4.3 Pokémon-Style TCG Holo Card Overlay ---------- */
+.tcg-overlay {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  pointer-events: none;
+  z-index: 3;
+}
+
+.tcg-top-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 9px 10px 18px;
+  background: linear-gradient(180deg, rgba(11, 17, 32, 0.88) 0%, rgba(11, 17, 32, 0) 100%);
+  color: #FFFFFF;
+}
+
+.tcg-stage-pill {
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: linear-gradient(135deg, #F1F5F9, #94A3B8);
+  color: #0F172A;
+  font-size: 0.62rem;
+  font-weight: 900;
+  white-space: nowrap;
+}
+
+.tcg-fp {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 3px;
+  font-weight: 900;
+  font-size: 0.92rem;
+  white-space: nowrap;
+}
+
+.tcg-moves-box {
+  padding: 16px 11px 9px;
+  background: linear-gradient(180deg, rgba(11, 17, 32, 0) 0%, rgba(15, 23, 42, 0.84) 22%, rgba(9, 13, 22, 0.96) 100%);
+  color: #F8FAFC;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.tcg-move-row {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.tcg-move-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 0.78rem;
+  font-weight: 800;
+}
+
+.tcg-move-desc {
+  font-size: 0.66rem;
+  color: rgba(226, 232, 240, 0.88);
+  line-height: 1.35;
+}
+
+.tcg-footer-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding-top: 5px;
+  margin-top: 2px;
+  border-top: 1px solid rgba(255, 255, 255, 0.16);
+  font-size: 0.6rem;
+  color: rgba(203, 213, 225, 0.88);
+}
+
+.tcg-holo-stars {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 2;
+  background-image:
+    radial-gradient(circle at 22% 28%, rgba(255, 255, 255, 0.55) 0 1.4px, transparent 2px),
+    radial-gradient(circle at 76% 22%, rgba(255, 255, 255, 0.48) 0 1.8px, transparent 2.4px),
+    radial-gradient(circle at 64% 52%, rgba(255, 255, 255, 0.42) 0 1.5px, transparent 2.2px),
+    radial-gradient(circle at 30% 62%, rgba(255, 255, 255, 0.5) 0 1.3px, transparent 2px),
+    radial-gradient(circle at 84% 72%, rgba(255, 255, 255, 0.44) 0 1.6px, transparent 2.2px);
+  opacity: 0.85;
+}
+
+.segmented-5 {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 3px;
+  background-color: var(--bg);
+  padding: 4px;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+}
+
+.segmented-5 button {
+  padding: 7px 2px;
+  border-radius: 9px;
+  font-size: 0.74rem;
+  font-weight: 700;
+  color: var(--muted);
+  text-align: center;
+  touch-action: manipulation;
+  white-space: nowrap;
+}
+
+.segmented-5 button.active {
+  background-color: var(--card);
+  color: var(--text);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.14);
 }

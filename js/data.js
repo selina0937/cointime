@@ -163,6 +163,12 @@ export const SUBJECT_MENU = [
 ];
 
 export const QUICK_NON_STUDY_CARDS = {
+  sport: [
+    { title: '🏀 打籃球／戶外球類運動', coins: 1, note: '流汗放空大腦，回來念書專注力加倍！' },
+    { title: '🏃 慢跑／快走／騎腳踏車', coins: 1, note: '30 分鐘有氧，幫身體與情緒充電' },
+    { title: '💪 居家核心／伏地挺身／跳繩 15 分鐘', coins: 0.5, note: '不出門也能瞬間趕走想睡感' },
+    { title: '🧘 伸展拉筋／舒緩肩頸護眼操', coins: 0.5, note: '念書空檔鬆開緊繃肩頸與雙眼' }
+  ],
   play: [
     { title: '打手遊／電動放鬆', coins: 1, note: '合法玩樂，完全零罪惡感' },
     { title: '看 YouTube / 動漫 / 追劇', coins: 1, note: '排進金幣裡就是正當享受' },
@@ -170,7 +176,7 @@ export const QUICK_NON_STUDY_CARDS = {
   ],
   rest: [
     { title: '洗澡、伸展、聽音樂放空', coins: 0.5, note: '讓大腦真正切換休息' },
-    { title: '出門運動／打球／散步', coins: 1, note: '流汗最能重啟專注力' },
+    { title: '喝水、散步、離開書桌放空', coins: 0.5, note: '讓視線離開螢幕與課本' },
     { title: '小睡充電 20 分鐘', coins: 0.5, note: '精神不好硬撐反而效率低' }
   ],
   hole: [
@@ -348,6 +354,8 @@ export function createDefaultState() {
       style: 'minimal', // 'minimal' | 'game'
       rankTrack: 'slayer', // 'slayer' | 'arena' | 'master' | 'hunter'
       hardcoreTimerMode: false, // 🛡️ 選配硬核自律模式：僅承認專注計時完成的任務發放存摺金幣
+      keepScreenAwake: true, // 💡 專注倒數時保持螢幕常亮（Screen Wake Lock）
+      weeklyTargets: {}, // 🗓️ 週計畫選填各科目標金幣 { [subjectId]: number }
       cheerQuotes: ['燃燒心靈吧！撐過這 15 分鐘就超帥！'],
       unlockRule: false,
       unlockRatio: 2,
@@ -513,6 +521,8 @@ export function getDaySummary(state, dateKey) {
   const isChill = day && day.manualOverride ? Boolean(day.chillDay) : auto.chillDay;
   let plannedStudy = 0;
   let doneStudy = 0;
+  let plannedSport = 0;
+  let doneSport = 0;
   let plannedPlay = 0;
   let donePlay = 0;
   let plannedAll = 0;
@@ -526,6 +536,9 @@ export function getDaySummary(state, dateKey) {
       if (t.type === 'study') {
         plannedStudy = +(plannedStudy + c).toFixed(1);
         if (t.done) doneStudy = +(doneStudy + c).toFixed(1);
+      } else if (t.type === 'sport') {
+        plannedSport = +(plannedSport + c).toFixed(1);
+        if (t.done) doneSport = +(doneSport + c).toFixed(1);
       } else if (t.type === 'play') {
         plannedPlay = +(plannedPlay + c).toFixed(1);
         if (t.done) donePlay = +(donePlay + c).toFixed(1);
@@ -540,6 +553,8 @@ export function getDaySummary(state, dateKey) {
     vacation: auto.vacation,
     plannedStudy,
     doneStudy,
+    plannedSport,
+    doneSport,
     plannedPlay,
     donePlay,
     plannedAll,
@@ -851,7 +866,7 @@ export function computePeriodReport(state, period = 'week', anchorDateKey = form
     }
   }
 
-  const totals = { study: 0, play: 0, rest: 0, hole: 0 };
+  const totals = { study: 0, sport: 0, play: 0, rest: 0, hole: 0 };
   const studyBreakdown = { cram: 0, school_hw: 0, self_study: 0 };
   const cramSubBreakdown = {};
   const selfSubjectBreakdown = {};
@@ -867,6 +882,7 @@ export function computePeriodReport(state, period = 'week', anchorDateKey = form
   const yearMonthBuckets = Array.from({ length: 12 }, (_, m) => ({
     label: `${m + 1}月`,
     study: 0,
+    sport: 0,
     play: 0,
     rest: 0,
     hole: 0,
@@ -879,6 +895,7 @@ export function computePeriodReport(state, period = 'week', anchorDateKey = form
     const day = state.days?.[key];
     const dt = parseDateKey(key);
     let dayStudy = 0;
+    let daySport = 0;
     let dayPlay = 0;
     let dayRest = 0;
     let dayHole = 0;
@@ -920,6 +937,8 @@ export function computePeriodReport(state, period = 'week', anchorDateKey = form
               currentSubjectCoinsById[t.subjectId] = +((currentSubjectCoinsById[t.subjectId] || 0) + c).toFixed(1);
             }
           }
+        } else if (t.type === 'sport') {
+          daySport = +(daySport + c).toFixed(1);
         } else if (t.type === 'play') {
           dayPlay = +(dayPlay + c).toFixed(1);
         } else if (t.type === 'rest') {
@@ -938,6 +957,7 @@ export function computePeriodReport(state, period = 'week', anchorDateKey = form
         key,
         label: WEEKDAY_NAMES[wd],
         study: dayStudy,
+        sport: daySport,
         play: dayPlay,
         rest: dayRest,
         hole: dayHole,
@@ -945,10 +965,11 @@ export function computePeriodReport(state, period = 'week', anchorDateKey = form
         focusRate: focusDenom > 0 ? Math.round((dayStudy / focusDenom) * 100) : null
       });
     } else if (period === 'month') {
-      dayMapForMonth[key] = { study: dayStudy, play: dayPlay, rest: dayRest, hole: dayHole, chill: isChill };
+      dayMapForMonth[key] = { study: dayStudy, sport: daySport, play: dayPlay, rest: dayRest, hole: dayHole, chill: isChill };
     } else {
       const m = dt.getMonth();
       yearMonthBuckets[m].study = +(yearMonthBuckets[m].study + dayStudy).toFixed(1);
+      yearMonthBuckets[m].sport = +(yearMonthBuckets[m].sport + daySport).toFixed(1);
       yearMonthBuckets[m].play = +(yearMonthBuckets[m].play + dayPlay).toFixed(1);
       yearMonthBuckets[m].rest = +(yearMonthBuckets[m].rest + dayRest).toFixed(1);
       yearMonthBuckets[m].hole = +(yearMonthBuckets[m].hole + dayHole).toFixed(1);
@@ -965,7 +986,7 @@ export function computePeriodReport(state, period = 'week', anchorDateKey = form
     });
   }
 
-  const grandTotal = +(totals.study + totals.play + totals.rest + totals.hole).toFixed(1);
+  const grandTotal = +(totals.study + totals.sport + totals.play + totals.rest + totals.hole).toFixed(1);
   const periodWord = period === 'week' ? '這週' : period === 'month' ? '這個月' : '這一年';
 
   // v4.1 統計上一期總學習金幣＆各科投入（供雷達圖「本期實線 vs 上期虛線」＋趨勢比對）
@@ -1079,6 +1100,12 @@ export function computePeriodReport(state, period = 'week', anchorDateKey = form
       }
     }
 
+    if (totals.sport >= 2) {
+      coachTips.push(`🏃 ${periodWord}安排了 ${totals.sport} 枚運動金幣！身體動起來，大腦記憶與抗壓力都會明顯變強！`);
+    } else if (period === 'week' && totals.sport === 0 && totals.study >= 3) {
+      coachTips.push(`🏃 這週還沒排「運動金幣」喔——試著穿插 0.5～1 枚打球、慢跑或伸展，動一動回來念書效率更高！`);
+    }
+
     if (warmupDone >= 2) {
       coachTips.push(`🔥 靠「15 分鐘暖身」成功啟動了 ${warmupDone} 次，打破拖延超讚！`);
     }
@@ -1155,4 +1182,272 @@ export function computeRewardBalance(state) {
     totalEarned: +totalEarned.toFixed(1),
     available: Math.max(0, +(totalEarned - spent).toFixed(1))
   };
+}
+
+/**
+ * v4.3 講義／大範圍倒推小幫手計算器：
+ * 只要輸入剩餘量（回／頁／單元）＋ 每單位所需金幣（或每枚可推進頁數），自動換算每週建議金幣數！
+ */
+export function computeScopeWeeklySuggestion({ remainingAmount, unit = '回', rate = 1, examDateKey, todayKey = formatDateKey() }) {
+  const rem = Math.max(0, Number(remainingAmount) || 0);
+  const r = Math.max(0.1, Number(rate) || 1);
+  const daysLeft = Math.max(1, daysBetween(todayKey, examDateKey || shiftDateKey(todayKey, 14)));
+  const weeksLeft = Math.max(1, +(daysLeft / 7).toFixed(1));
+  // 若單位為「頁」：rate 代表「每 1 枚金幣（30 分）約念幾頁」；若為「回／單元」：rate 代表「每 1 回／單元需要幾枚金幣」
+  const totalCoinsNeeded = unit === '頁' ? rem / r : rem * r;
+  const weeklyCoinsRaw = totalCoinsNeeded / weeksLeft;
+  const weeklyCoins = Math.max(0.5, Math.ceil(weeklyCoinsRaw * 2) / 2); // 四捨五入進位到 0.5 枚
+  const weeklyAmount = +(rem / weeksLeft).toFixed(1);
+  return {
+    daysLeft,
+    weeksLeft,
+    totalCoinsNeeded: +totalCoinsNeeded.toFixed(1),
+    weeklyAmount,
+    weeklyCoins
+  };
+}
+
+/**
+ * v4.3 週計畫總覽板統計引擎：
+ * 俯瞰整週（一～日）每天剩餘容量、各科已排／已完成金幣、本週目標與現實容量健檢。
+ */
+export function computeWeekPlanOverview(state, mondayKey, todayKey = formatDateKey()) {
+  const weekKeys = getWeekDates(mondayKey);
+  const userSubjects = getStudySubjects(state);
+  const manualTargets = state?.settings?.weeklyTargets || {};
+
+  // 從進行中考試自動彙整有設定倒推週目標的科目
+  const examSuggestedTargets = {};
+  (state?.exams || []).forEach((ex) => {
+    if (isExamArchived(ex, todayKey) || ex.collapsed) return;
+    (ex.subjects || []).forEach((s) => {
+      if (Number(s.weeklyTarget) > 0) {
+        examSuggestedTargets[s.subjectId] = +((examSuggestedTargets[s.subjectId] || 0) + Number(s.weeklyTarget)).toFixed(1);
+      }
+    });
+  });
+
+  const plannedBySubject = {};
+  const doneBySubject = {};
+  userSubjects.forEach((s) => {
+    plannedBySubject[s.id] = 0;
+    doneBySubject[s.id] = 0;
+  });
+
+  let totalWeekFreeCoins = 0;
+  let totalWeekPlannedCoins = 0;
+  let totalWeekStudyPlanned = 0;
+  let totalWeekSportPlanned = 0;
+  let totalWeekPlayPlanned = 0;
+
+  const days = weekKeys.map((key, idx) => {
+    const auto = resolveDateAutoSchedule(state, key);
+    const dayObj = state?.days?.[key];
+    const isChill = dayObj && dayObj.manualOverride ? Boolean(dayObj.chillDay) : auto.chillDay;
+    const freeCoins = isChill ? 0 : dayObj && dayObj.manualOverride ? Number(dayObj.freeCoins) || 0 : auto.freeCoins;
+    const tasks = Array.isArray(dayObj?.tasks) ? dayObj.tasks : [];
+    const usedCoins = +tasks.reduce((acc, t) => acc + (Number(t.coins) || 0), 0).toFixed(1);
+
+    totalWeekFreeCoins = +(totalWeekFreeCoins + freeCoins).toFixed(1);
+    totalWeekPlannedCoins = +(totalWeekPlannedCoins + usedCoins).toFixed(1);
+
+    tasks.forEach((t) => {
+      const c = Number(t.coins) || 0;
+      if (t.type === 'study') {
+        totalWeekStudyPlanned = +(totalWeekStudyPlanned + c).toFixed(1);
+        if (t.subjectId && plannedBySubject[t.subjectId] !== undefined) {
+          plannedBySubject[t.subjectId] = +(plannedBySubject[t.subjectId] + c).toFixed(1);
+          if (t.done) doneBySubject[t.subjectId] = +(doneBySubject[t.subjectId] + c).toFixed(1);
+        }
+      } else if (t.type === 'sport') {
+        totalWeekSportPlanned = +(totalWeekSportPlanned + c).toFixed(1);
+      } else if (t.type === 'play') {
+        totalWeekPlayPlanned = +(totalWeekPlayPlanned + c).toFixed(1);
+      }
+    });
+
+    return {
+      key,
+      weekdayLabel: MON_FIRST_LABELS[idx],
+      isToday: key === todayKey,
+      isPast: key < todayKey,
+      isChill,
+      holiday: auto.holiday,
+      vacation: auto.vacation,
+      freeCoins,
+      usedCoins,
+      remainingCoins: Math.max(0, +(freeCoins - usedCoins).toFixed(1)),
+      tasks
+    };
+  });
+
+  const subjectRows = userSubjects.map((sub) => {
+    const target = Number(manualTargets[sub.id]) || Number(examSuggestedTargets[sub.id]) || 0;
+    const planned = plannedBySubject[sub.id] || 0;
+    const done = doneBySubject[sub.id] || 0;
+    return {
+      id: sub.id,
+      name: sub.name,
+      icon: sub.icon,
+      planned,
+      done,
+      target,
+      deficit: Math.max(0, +(target - planned).toFixed(1))
+    };
+  });
+
+  const totalTargetDemand = +subjectRows.reduce((acc, r) => acc + r.target, 0).toFixed(1);
+  const isOverloaded = totalTargetDemand > 0 && totalTargetDemand > totalWeekFreeCoins;
+
+  return {
+    mondayKey,
+    weekKeys,
+    days,
+    subjectRows,
+    totalWeekFreeCoins,
+    totalWeekPlannedCoins,
+    totalWeekStudyPlanned,
+    totalWeekSportPlanned,
+    totalWeekPlayPlanned,
+    totalTargetDemand,
+    isOverloaded
+  };
+}
+
+/**
+ * v4.3 一鍵「✨ 幫我排這週剩下幾天」：
+ * 僅針對該週 >= todayKey 且非放飛日、尚有空檔的日子，優先填入各科缺口＋文理交替＋運動／玩樂充電。
+ */
+export function generateRemainingWeekPlan(state, mondayKey, todayKey = formatDateKey()) {
+  const overview = computeWeekPlanOverview(state, mondayKey, todayKey);
+  const fillableDays = overview.days.filter((d) => !d.isPast && !d.isChill && d.remainingCoins >= 1);
+  if (!fillableDays.length) {
+    return { addedCount: 0, msg: '這週剩餘的可排日期都已排滿或皆為放飛日囉！' };
+  }
+
+  // 建立待排優先佇列：先塞有目標缺口的科目，再補本週還沒排到的科目
+  const deficitQueue = [];
+  overview.subjectRows
+    .filter((r) => r.deficit > 0)
+    .sort((a, b) => b.deficit - a.deficit)
+    .forEach((r) => {
+      let left = r.deficit;
+      while (left >= 0.5) {
+        const chunk = left >= 1 ? 1 : 0.5;
+        deficitQueue.push({ subjectId: r.id, coins: chunk });
+        left = +(left - chunk).toFixed(1);
+      }
+    });
+
+  // 若沒設任何週目標，幫每個尚未排到的科目各補 1 枚文理交替
+  if (!deficitQueue.length) {
+    overview.subjectRows
+      .filter((r) => r.planned === 0)
+      .forEach((r) => deficitQueue.push({ subjectId: r.id, coins: 1 }));
+  }
+
+  let addedCount = 0;
+  let sportAdded = overview.totalWeekSportPlanned >= 2;
+  let qIdx = 0;
+
+  fillableDays.forEach((dInfo) => {
+    const dayObj = getOrInitDay(state, dInfo.key);
+    let rem = dInfo.remainingCoins;
+    // 每天最多自動幫塞 2~3 張卡片，保留彈性不塞爆！
+    let dayAdded = 0;
+
+    while (rem >= 1 && dayAdded < 2 && qIdx < deficitQueue.length) {
+      const next = deficitQueue[qIdx++];
+      const sub = getSubjectById(next.subjectId, state);
+      const card = sub.cards.find((c) => c.coins === next.coins) || sub.cards[0];
+      dayObj.tasks.push({
+        id: `t-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        type: 'study',
+        subjectId: sub.id,
+        subjectNameSnapshot: sub.name,
+        cramSub: '',
+        title: card.title,
+        coins: next.coins,
+        done: false,
+        countsExam: true
+      });
+      rem = +(rem - next.coins).toFixed(1);
+      dayAdded++;
+      addedCount++;
+    }
+
+    // 若本週還缺運動，挑一個有空檔的剩餘日穿插 1 枚運動
+    if (!sportAdded && rem >= 1) {
+      dayObj.tasks.push({
+        id: `t-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        type: 'sport',
+        subjectId: '',
+        cramSub: '',
+        title: '🏀 打籃球／慢跑運動充電',
+        coins: 1,
+        done: false,
+        countsExam: false
+      });
+      rem = +(rem - 1).toFixed(1);
+      sportAdded = true;
+      addedCount++;
+    }
+  });
+
+  return {
+    addedCount,
+    msg: addedCount > 0
+      ? `✨ 已為這週剩餘空檔自動安排 ${addedCount} 張任務卡（含缺口補強與運動），隨時可微調或挪日子！`
+      : '這週各科都已經排得很均衡囉！'
+  };
+}
+
+/**
+ * v4.3 產生標準 RFC-5545 行事曆提醒檔（.ics），支援 iPhone / Android 原生鬧鐘提醒並附回連網址！
+ */
+export function buildCalendarIcsContent({
+  title = '🪙 金幣時間開工提醒',
+  dateKey = formatDateKey(),
+  timeHHMM = '19:30',
+  durationMinutes = 30,
+  description = '打開 CoinTime 陪讀夥伴，開始今天的專注金幣吧！',
+  url = 'https://selina0937.github.io/cointime/'
+}) {
+  const [y, m, d] = dateKey.split('-').map(Number);
+  const [hh, mm] = String(timeHHMM || '19:30').split(':').map(Number);
+  const startDt = new Date(y, (m || 1) - 1, d || 1, hh || 19, mm || 30, 0);
+  const endDt = new Date(startDt.getTime() + Math.max(15, Number(durationMinutes) || 30) * 60000);
+
+  const fmtLocal = (dt) =>
+    `${dt.getFullYear()}${String(dt.getMonth() + 1).padStart(2, '0')}${String(dt.getDate()).padStart(2, '0')}T${String(dt.getHours()).padStart(2, '0')}${String(dt.getMinutes()).padStart(2, '0')}00`;
+  const escIcs = (str) => String(str || '').replace(/\\/g, '\\\\').replace(/;/g, '\\;').replace(/,/g, '\\,').replace(/\n/g, '\\n');
+
+  const uid = `cointime-${dateKey}-${Date.now()}@cointime.local`;
+  const lines = [
+    'BEGIN:VCALENDAR',
+    'VERSION:2.0',
+    'PRODID:-//CoinTime//Study Planner v4.3//ZH',
+    'CALSCALE:GREGORIAN',
+    'BEGIN:VEVENT',
+    `UID:${uid}`,
+    `DTSTAMP:${fmtLocal(new Date())}`,
+    `DTSTART:${fmtLocal(startDt)}`,
+    `DTEND:${fmtLocal(endDt)}`,
+    `SUMMARY:${escIcs(title)}`,
+    `DESCRIPTION:${escIcs(description + '\n\n點此開啟金幣時間：' + url)}`,
+    `URL:${url}`,
+    'BEGIN:VALARM',
+    'TRIGGER:-PT10M',
+    'ACTION:DISPLAY',
+    `DESCRIPTION:${escIcs('再 10 分鐘準備開工：' + title)}`,
+    'END:VALARM',
+    'BEGIN:VALARM',
+    'TRIGGER:PT0M',
+    'ACTION:DISPLAY',
+    `DESCRIPTION:${escIcs('時間到！打開 CoinTime 領取金幣：' + title)}`,
+    'END:VALARM',
+    'END:VEVENT',
+    'END:VCALENDAR'
+  ];
+  return lines.join('\r\n');
 }

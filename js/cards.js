@@ -12,6 +12,7 @@
 import { formatDateKey, daysBetween } from './data.js';
 
 export const PASSBOOK_DAILY_CAP = 14;
+export const SPORT_DAILY_PASSBOOK_CAP = 4;
 export const BLIND_BOX_COST = 15;
 export const DUPLICATE_REFUND = 6;
 export const PITY_SR_LIMIT = 10;
@@ -234,7 +235,7 @@ export const SEASON1_CARDS = [
     rarity: 'SR',
     name: '極光舞台女王・星璃',
     styleLabel: '1/7 豪華手辦',
-    quote: '「考卷算什麼，本小姐一出手就是璃（離）譜高分！」',
+    quote: '「一出手就是璃（離）譜表現，按自己的步調穩穩閃耀！」',
     fxType: 'aurora',
     fxColors: ['#7DD3FC', '#E879F9', '#FFFFFF'],
     image: './assets/cards/s1_02_sr.webp',
@@ -260,7 +261,7 @@ export const SEASON1_CARDS = [
     rarity: 'N',
     name: '劍道部・緋月',
     styleLabel: '1/7 精品手辦',
-    quote: '「現在偷懶，段考可就要緋（灰）頭土臉囉。」',
+    quote: '「現在偷懶，關鍵時刻可就要緋（灰）頭土臉囉。」',
     fxType: 'petal',
     fxColors: ['#FDA4AF', '#FECDD3'],
     image: './assets/cards/s1_03_n.webp',
@@ -272,7 +273,7 @@ export const SEASON1_CARDS = [
     rarity: 'R',
     name: '居合羽織・緋月',
     styleLabel: '1/7 精品手辦',
-    quote: '「錯題別逃，看我一劍幫你月（越）考越高分！」',
+    quote: '「卡關別逃，看我一劍幫你月（越）練越俐落！」',
     fxType: 'slash',
     fxColors: ['#FB7185', '#FDE047'],
     image: './assets/cards/s1_03_r.webp',
@@ -334,7 +335,7 @@ export const SEASON1_CARDS = [
     rarity: 'SR',
     name: '霜銀月狼・蒼牙',
     styleLabel: '1/7 威武神獸雕像',
-    quote: '「寫完這回講義，你就是全班最柴（才）華洋溢的！」',
+    quote: '「寫完這回合，你就是全場最柴（才）華洋溢的！」',
     fxType: 'slash',
     fxColors: ['#93C5FD', '#E0F2FE', '#FBBF24'],
     image: './assets/cards/s1_04_sr.webp',
@@ -346,7 +347,7 @@ export const SEASON1_CARDS = [
     rarity: 'SSR',
     name: '星夜九尾・蒼穹靈尊',
     styleLabel: 'AAA 電影大立繪',
-    quote: '「九尾全開，這次大考運勢旺（汪）到誰都擋不住！」',
+    quote: '「九尾全開，這波專注運勢旺（汪）到誰都擋不住！」',
     fxType: 'lightning',
     fxColors: ['#38BDF8', '#FDE047', '#C084FC'],
     image: './assets/cards/s1_04_ssr.webp',
@@ -372,7 +373,7 @@ export const SEASON1_CARDS = [
     rarity: 'R',
     name: '重裝軌砲型・零號',
     styleLabel: '1/100 合金機甲',
-    quote: '「彈道鎖定完畢，今天表現絕對是全班最甲（佳）！」',
+    quote: '「彈道鎖定完畢，今天表現絕對是全場最甲（佳）！」',
     fxType: 'slash',
     fxColors: ['#3B82F6', '#38BDF8'],
     image: './assets/cards/s1_05_r.webp',
@@ -384,7 +385,7 @@ export const SEASON1_CARDS = [
     rarity: 'SR',
     name: '天穹仲裁型・零號',
     styleLabel: '1/100 豪華合金機甲',
-    quote: '「啟動超頻模式，這次模擬考絕對不會機（GG）！」',
+    quote: '「啟動超頻模式，管它關卡多硬，照樣不會機（GG）！」',
     fxType: 'lightning',
     fxColors: ['#3B82F6', '#EC4899', '#A855F7'],
     image: './assets/cards/s1_05_sr.webp',
@@ -434,7 +435,7 @@ export const SEASON1_CARDS = [
     rarity: 'SR',
     name: '鱷甲超人・水豚御駕',
     styleLabel: '1/7 博物館級雕像',
-    quote: '「別怕大考，遇強則鱷（惡），直接把錯題咬碎！」',
+    quote: '「別怕難關，遇強則鱷（惡），直接把盲點咬碎！」',
     fxType: 'shockwave',
     fxColors: ['#F59E0B', '#EF4444', '#FDE047'],
     image: './assets/cards/s1_06_sr.webp',
@@ -446,7 +447,7 @@ export const SEASON1_CARDS = [
     rarity: 'SSR',
     name: '星穹雙霸・一爪彈流星',
     styleLabel: 'AAA 電影大立繪',
-    quote: '「考前別焦慮，頭頂橘子顧好，就能大橘（吉）大利！」',
+    quote: '「遇事別焦慮，頭頂橘子顧好，就能大橘（吉）大利！」',
     fxType: 'shockwave',
     fxColors: ['#F59E0B', '#10B981', '#FDE047'],
     image: './assets/cards/s1_06_ssr.webp',
@@ -502,9 +503,76 @@ export function getEquippedCompanion(state) {
 }
 
 /**
+ * v4.3 寶可夢《胡地 ex》級 TCG 收藏閃卡規格產生器（全通用成長／專注招式，不限年級與考試類型）
+ */
+const HERO_TCG_MOVES = {
+  kuro: {
+    elem: '⚔️',
+    m1: { name: '暗影鎖定', desc: '雜訊歸零，一秒進入 15 分鐘無阻力專注領域。' },
+    m2: { name: '影（贏）家斬擊', desc: '不跟別人比，今天穩穩贏過昨天的自己。' }
+  },
+  nova: {
+    elem: '❄️',
+    m1: { name: '極光節奏', desc: '開啟專屬舞台氛圍，讓煩躁與分心自動靜音。' },
+    m2: { name: '璃（離）譜表現', desc: '按自己的步調穩步推進，實力自然離譜亮眼！' }
+  },
+  akane: {
+    elem: '🦊',
+    m1: { name: '居合斬拖延', desc: '一刀切斷猶豫與拖延，立刻展開今天第一回合。' },
+    m2: { name: '紅蓮起緋（飛）', desc: '把卡關的盲點一次清場，進度直接起飛！' }
+  },
+  soga: {
+    elem: '🐺',
+    m1: { name: '柴（才）華衝鋒', desc: '別當鹹魚！跟著靈獸夥伴一起狗（Go）起來。' },
+    m2: { name: '九尾旺（汪）氣全開', desc: '專注與好運雙重加乘，突破難關銳不可擋！' }
+  },
+  zero: {
+    elem: '⚡',
+    m1: { name: '彈道鎖定', desc: '精準掃描今日核心重點，粗心失誤率歸零！' },
+    m2: { name: '天穹超頻決戰矛', desc: '極限解除！管它關卡多硬，照樣不會機（GG）！' }
+  },
+  capycroc: {
+    elem: '🍊',
+    m1: { name: '情緒穩定術', desc: '遇強則鱷（惡），面對硬仗先深呼吸穩住節奏。' },
+    m2: { name: '一爪彈流星', desc: '頭頂橘子顧好，大橘（吉）大利彈飛所有黑洞！' }
+  }
+};
+
+export function getCardTcgSpec(card) {
+  const idx = Math.max(0, SEASON1_CARDS.findIndex((c) => c.id === card?.id));
+  const hero = getHeroById(card?.heroId);
+  const hm = HERO_TCG_MOVES[hero.id] || HERO_TCG_MOVES.kuro;
+  const r = card?.rarity || 'N';
+  const stageMap = { N: '基礎 N', R: '1階特務 R', SR: '2階領域 SR', SSR: '★神話覺醒 SSR' };
+  const fpMap = { N: 130, R: 200, SR: 270, SSR: 340 };
+  const dmg1Map = { N: '40', R: '60', SR: '80+', SSR: '100+' };
+  const dmg2Map = { N: '80', R: '130', SR: '190', SSR: '260' };
+  const cost2Map = {
+    N: `${hm.elem} ✦`,
+    R: `${hm.elem} ${hm.elem}`,
+    SR: `${hm.elem} ${hm.elem} ✦`,
+    SSR: `${hm.elem} ${hm.elem} ${hm.elem}`
+  };
+  return {
+    cardNo: `${String(idx + 1).padStart(3, '0')}/${String(SEASON1_CARDS.length).padStart(3, '0')}`,
+    stageLabel: stageMap[r] || '基礎 N',
+    isEx: r === 'SR' || r === 'SSR',
+    fp: (fpMap[r] || 130) + ((idx % 3) * 10),
+    elem: hm.elem,
+    moves: [
+      { cost: hm.elem, name: hm.m1.name, power: dmg1Map[r] || '40', desc: hm.m1.desc },
+      { cost: cost2Map[r] || hm.elem, name: hm.m2.name, power: dmg2Map[r] || '80', desc: hm.m2.desc }
+    ],
+    weakness: '拖延 ×2',
+    resistance: '黑洞 -30',
+    bonusTag: '陪讀 ⚡+1'
+  };
+}
+
+/**
  * 防作弊日期護欄：
  * - 未來日期：可提前排計畫，但不可提前打勾領金幣
- * - 過去日期：學習任務補登僅限近 3 天內（取消誤觸永遠允許）
+ * - 過去日期：學習與運動任務補登僅限近 3 天內（取消誤觸永遠允許）
  */
 export function checkTaskCompletionAllowed(dateKey, taskType = 'study', todayKey = formatDateKey()) {
   if (dateKey > todayKey) {
@@ -514,13 +582,13 @@ export function checkTaskCompletionAllowed(dateKey, taskType = 'study', todayKey
       msg: '📅 未來日期可以先排計畫，等那天到了才能打卡領金幣喔！'
     };
   }
-  if (taskType === 'study') {
+  if (taskType === 'study' || taskType === 'sport') {
     const diff = daysBetween(dateKey, todayKey);
     if (diff > BACKDATE_MAX_DAYS) {
       return {
         allowed: false,
         reason: 'too_old',
-        msg: `🛡️ 補登學習金幣僅限近 ${BACKDATE_MAX_DAYS} 天內喔！`
+        msg: `🛡️ 補登學習／運動金幣僅限近 ${BACKDATE_MAX_DAYS} 天內喔！`
       };
     }
   }
@@ -529,47 +597,53 @@ export function checkTaskCompletionAllowed(dateKey, taskType = 'study', todayKey
 
 /**
  * 雙軌金幣存摺「單一淨值總帳引擎」：
- * - lifetimeStudyCoins：生涯累計學習金幣（永不扣除、不受每日上限影響，驅動升級段位與戰報）
- * - totalPassbookIncome：依每日上限（14 枚/天）、專注認證加碼（完整倒數 1 枚送 +1 / 0.5 枚送 +0.5）與硬核自律模式精算
+ * - lifetimeStudyCoins：生涯累計學習金幣（永不扣除、不受每日上限影響，不混入運動金幣）
+ * - totalPassbookIncome：每日學習（依硬核模式＋專注認證加碼）＋ 每日運動（子上限 4 枚/天）合算，且單日總入帳上限 14 枚/天！
  * - rawBalance = totalPassbookIncome + refundCoins - spentCoins
- * - 若使用者把幣花掉後才取消已完成任務或重置今天，debt 會自動記錄「待補回欠幣」，100% 數學防洗幣！
  */
 export function computePassbookState(state, todayKey = formatDateKey()) {
   const col = ensureCollection(state);
   const hardcore = Boolean(state?.settings?.hardcoreTimerMode);
 
   let lifetimeStudyCoins = 0;
+  let lifetimeSportCoins = 0;
   let totalPassbookIncome = 0;
   let todayPassbookEarned = 0;
+  let todaySportPassbook = 0;
   let todayCertifiedCount = 0;
   let totalCertifiedCount = 0;
 
   Object.entries(state?.days || {}).forEach(([dayKey, day]) => {
     if (!day || !Array.isArray(day.tasks)) return;
-    let dayRawPassbook = 0;
+    let dayStudyPassbook = 0;
+    let daySportRaw = 0;
 
     day.tasks.forEach((t) => {
-      if (t.type !== 'study' || !t.done) return;
+      if (!t.done) return;
       const c = Number(t.coins) || 0;
-      lifetimeStudyCoins = +(lifetimeStudyCoins + c).toFixed(1);
-
-      const isCertified = Boolean(t.timerCertified);
-      if (isCertified) {
-        totalCertifiedCount++;
-        if (dayKey === todayKey) todayCertifiedCount++;
+      if (t.type === 'study') {
+        lifetimeStudyCoins = +(lifetimeStudyCoins + c).toFixed(1);
+        const isCertified = Boolean(t.timerCertified);
+        if (isCertified) {
+          totalCertifiedCount++;
+          if (dayKey === todayKey) todayCertifiedCount++;
+        }
+        if (hardcore && !isCertified) return;
+        const bonus = isCertified ? +(Number(t.certifiedBonus) || c).toFixed(1) : 0;
+        dayStudyPassbook = +(dayStudyPassbook + c + bonus).toFixed(1);
+      } else if (t.type === 'sport') {
+        lifetimeSportCoins = +(lifetimeSportCoins + c).toFixed(1);
+        // 運動金幣不受硬核計時器限制，但單日換存摺上限嚴格鎖定 4 枚（＝2 小時）
+        daySportRaw = +(daySportRaw + c).toFixed(1);
       }
-
-      if (hardcore && !isCertified) return;
-
-      // 完整倒數認證額外加碼：每 1 枚 +1、0.5 枚 +0.5（等同專注雙倍效率，受每日上限保護）
-      const bonus = isCertified ? +(Number(t.certifiedBonus) || c).toFixed(1) : 0;
-      dayRawPassbook = +(dayRawPassbook + c + bonus).toFixed(1);
     });
 
-    const cappedDay = Math.min(PASSBOOK_DAILY_CAP, dayRawPassbook);
+    const daySportCapped = Math.min(SPORT_DAILY_PASSBOOK_CAP, daySportRaw);
+    const cappedDay = Math.min(PASSBOOK_DAILY_CAP, +(dayStudyPassbook + daySportCapped).toFixed(1));
     totalPassbookIncome = +(totalPassbookIncome + cappedDay).toFixed(1);
     if (dayKey === todayKey) {
       todayPassbookEarned = +cappedDay.toFixed(1);
+      todaySportPassbook = +daySportCapped.toFixed(1);
     }
   });
 
@@ -584,8 +658,10 @@ export function computePassbookState(state, todayKey = formatDateKey()) {
 
   return {
     lifetimeStudyCoins,
+    lifetimeSportCoins,
     totalPassbookIncome,
     todayPassbookEarned,
+    todaySportPassbook,
     todayCapRemaining: Math.max(0, +(PASSBOOK_DAILY_CAP - todayPassbookEarned).toFixed(1)),
     todayCertifiedCount,
     totalCertifiedCount,
@@ -996,16 +1072,32 @@ export async function exportCardWallpaper(card, ownedInfo, { commemorative = tru
   return deliverCanvasPng(canvas, `cointime-wallpaper-${card.id}-${suffix}.png`);
 }
 
+function drawFourPointStar(ctx, x, y, r, color) {
+  ctx.save();
+  ctx.fillStyle = color;
+  ctx.beginPath();
+  ctx.moveTo(x, y - r);
+  ctx.quadraticCurveTo(x + r * 0.16, y - r * 0.16, x + r, y);
+  ctx.quadraticCurveTo(x + r * 0.16, y + r * 0.16, x, y + r);
+  ctx.quadraticCurveTo(x - r * 0.16, y + r * 0.16, x - r, y);
+  ctx.quadraticCurveTo(x - r * 0.16, y - r * 0.16, x, y - r);
+  ctx.closePath();
+  ctx.fill();
+  ctx.restore();
+}
+
 function drawPrintableSingleCard(ctx, img, card, ownedInfo, x, y, w, h) {
   const rMeta = RARITY_META[card.rarity] || RARITY_META.N;
   const hero = getHeroById(card.heroId);
+  const tcg = getCardTcgSpec(card);
 
   ctx.save();
-  // Metallic outer frame
-  drawRoundedRectPath(ctx, x, y, w, h, 28);
+  // Metallic silver-holo TCG outer border (inspired by Pokémon ex / RR / SAR full-art cards!)
+  drawRoundedRectPath(ctx, x, y, w, h, 30);
   const frameGrad = ctx.createLinearGradient(x, y, x + w, y + h);
   frameGrad.addColorStop(0, rMeta.borderColor);
-  frameGrad.addColorStop(0.5, '#F8FAFC');
+  frameGrad.addColorStop(0.32, '#F8FAFC');
+  frameGrad.addColorStop(0.68, hero.accent2 || rMeta.borderColor);
   frameGrad.addColorStop(1, rMeta.borderColor);
   ctx.fillStyle = frameGrad;
   ctx.fill();
@@ -1018,58 +1110,165 @@ function drawPrintableSingleCard(ctx, img, card, ownedInfo, x, y, w, h) {
 
   drawRoundedRectPath(ctx, ix, iy, iw, ih, 20);
   ctx.clip();
-  ctx.fillStyle = '#0D1321';
+  ctx.fillStyle = '#0B1120';
   ctx.fillRect(ix, iy, iw, ih);
 
-  // Artwork occupies full card with clean bottom info strip
+  // Full-Art background artwork
   drawImageCover(ctx, img, ix, iy, iw, ih);
 
-  // Top rarity badge
-  ctx.fillStyle = 'rgba(9,13,22,0.78)';
-  drawRoundedRectPath(ctx, ix + 18, iy + 18, 152, 46, 23);
+  // Subtle top header bar gradient + frosted metallic top strip
+  const topGrad = ctx.createLinearGradient(0, iy, 0, iy + 98);
+  topGrad.addColorStop(0, 'rgba(11, 17, 32, 0.88)');
+  topGrad.addColorStop(0.72, 'rgba(11, 17, 32, 0.52)');
+  topGrad.addColorStop(1, 'rgba(11, 17, 32, 0)');
+  ctx.fillStyle = topGrad;
+  ctx.fillRect(ix, iy, iw, 98);
+
+  // Diagonal holo star sparkles across full art (signature Pokémon RR/ex foil vibe!)
+  ctx.save();
+  const starCount = card.rarity === 'SSR' ? 38 : card.rarity === 'SR' ? 28 : 16;
+  for (let i = 0; i < starCount; i++) {
+    const sx = ix + ((i * 173 + 47) % (iw - 30)) + 15;
+    const sy = iy + ((i * 229 + 83) % (ih - 80)) + 40;
+    const sr = i % 4 === 0 ? 11 : i % 3 === 0 ? 7 : 4;
+    const alpha = card.rarity === 'SSR' ? 0.58 : 0.42;
+    drawFourPointStar(ctx, sx, sy, sr, `rgba(255, 255, 255, ${alpha})`);
+  }
+  ctx.restore();
+
+  // Top-left silver evolution/tier pill
+  ctx.save();
+  const stageGrad = ctx.createLinearGradient(ix + 14, iy + 14, ix + 150, iy + 50);
+  stageGrad.addColorStop(0, '#F1F5F9');
+  stageGrad.addColorStop(1, '#94A3B8');
+  drawRoundedRectPath(ctx, ix + 14, iy + 14, 134, 34, 17);
+  ctx.fillStyle = stageGrad;
   ctx.fill();
-  ctx.strokeStyle = rMeta.borderColor;
-  ctx.lineWidth = 2.5;
-  ctx.stroke();
-
-  ctx.fillStyle = '#FFFFFF';
-  ctx.font = 'bold 24px system-ui, -apple-system, sans-serif';
+  ctx.fillStyle = '#0F172A';
+  ctx.font = 'bold 17px system-ui, -apple-system, sans-serif';
   ctx.textAlign = 'center';
-  ctx.fillText(`${rMeta.short} ${'★'.repeat(ownedInfo?.stars || 1)}`, ix + 18 + 76, iy + 49);
+  ctx.fillText(tcg.stageLabel, ix + 14 + 67, iy + 37);
+  ctx.restore();
 
-  // Bottom translucent collector plate
-  const plateH = Math.round(ih * 0.24);
-  const py = iy + ih - plateH;
-  const vig = ctx.createLinearGradient(0, py - 40, 0, iy + ih);
-  vig.addColorStop(0, 'rgba(9,13,22,0)');
-  vig.addColorStop(0.32, 'rgba(9,13,22,0.84)');
-  vig.addColorStop(1, 'rgba(9,13,22,0.96)');
-  ctx.fillStyle = vig;
-  ctx.fillRect(ix, py - 40, iw, plateH + 40);
-
+  // Card Name + Metallic EX badge
   ctx.textAlign = 'left';
   ctx.fillStyle = '#FFFFFF';
-  ctx.font = 'bold 34px system-ui, -apple-system, sans-serif';
-  ctx.fillText(card.name, ix + 24, py + 56);
-
-  ctx.fillStyle = rMeta.borderColor;
-  ctx.font = '600 20px system-ui, -apple-system, sans-serif';
-  ctx.fillText(`${hero.name} · ${card.styleLabel}`, ix + 24, py + 92);
-
-  ctx.fillStyle = 'rgba(226,232,240,0.88)';
-  ctx.font = '500 20px system-ui, -apple-system, sans-serif';
-  ctx.fillText(card.quote.slice(0, 22), ix + 24, py + 132);
-  if (card.quote.length > 22) {
-    ctx.fillText(card.quote.slice(22, 44), ix + 24, py + 160);
+  ctx.font = 'bold 31px system-ui, -apple-system, sans-serif';
+  const shortTitle = card.name.split('・')[0];
+  ctx.fillText(shortTitle, ix + 158, iy + 43);
+  if (tcg.isEx) {
+    const titleW = ctx.measureText(shortTitle).width;
+    ctx.fillStyle = rMeta.borderColor;
+    ctx.font = 'italic 900 30px system-ui, -apple-system, sans-serif';
+    ctx.fillText('EX', ix + 166 + titleW, iy + 43);
   }
 
-  ctx.fillStyle = 'rgba(148,163,184,0.8)';
-  ctx.font = '600 16px system-ui, -apple-system, sans-serif';
+  // Top-right Focus Power (FP) + Element Orb
+  ctx.textAlign = 'right';
+  ctx.fillStyle = '#CBD5E1';
+  ctx.font = 'bold 16px system-ui, -apple-system, sans-serif';
+  ctx.fillText('FP', ix + iw - 122, iy + 42);
+  ctx.fillStyle = '#FFFFFF';
+  ctx.font = '900 34px system-ui, -apple-system, sans-serif';
+  ctx.fillText(String(tcg.fp), ix + iw - 58, iy + 44);
+
+  // Glowing element circle
+  ctx.beginPath();
+  ctx.arc(ix + iw - 30, iy + 32, 20, 0, Math.PI * 2);
+  ctx.fillStyle = rMeta.borderColor;
+  ctx.fill();
+  ctx.strokeStyle = '#FFFFFF';
+  ctx.lineWidth = 2;
+  ctx.stroke();
+  ctx.textAlign = 'center';
+  ctx.font = '22px system-ui, -apple-system, sans-serif';
+  ctx.fillText(tcg.elem, ix + iw - 30, iy + 40);
+
+  // Lower Frosted Glass Dual-Move TCG Panel (mirrors Pokémon ex lower half!)
+  const panelH = Math.round(ih * 0.37);
+  const py = iy + ih - panelH;
+  const panelGrad = ctx.createLinearGradient(0, py - 45, 0, iy + ih);
+  panelGrad.addColorStop(0, 'rgba(11, 17, 32, 0)');
+  panelGrad.addColorStop(0.16, 'rgba(15, 23, 42, 0.78)');
+  panelGrad.addColorStop(0.7, 'rgba(15, 23, 42, 0.90)');
+  panelGrad.addColorStop(1, 'rgba(9, 13, 22, 0.97)');
+  ctx.fillStyle = panelGrad;
+  ctx.fillRect(ix, py - 45, iw, panelH + 45);
+
+  // Silver horizontal divider accent
+  const divGrad = ctx.createLinearGradient(ix + 20, py + 6, ix + iw - 20, py + 6);
+  divGrad.addColorStop(0, 'rgba(255,255,255,0)');
+  divGrad.addColorStop(0.25, rMeta.borderColor);
+  divGrad.addColorStop(0.75, '#F8FAFC');
+  divGrad.addColorStop(1, 'rgba(255,255,255,0)');
+  ctx.fillStyle = divGrad;
+  ctx.fillRect(ix + 20, py + 4, iw - 40, 3);
+
+  // Render the 2 signature moves
+  tcg.moves.forEach((mv, mIdx) => {
+    const my = py + 50 + mIdx * 104;
+    ctx.textAlign = 'left';
+    ctx.fillStyle = '#FFFFFF';
+    ctx.font = '24px system-ui, -apple-system, sans-serif';
+    ctx.fillText(mv.cost, ix + 24, my);
+
+    ctx.fillStyle = '#FFFFFF';
+    ctx.font = 'bold 28px system-ui, -apple-system, sans-serif';
+    ctx.fillText(mv.name, ix + 132, my);
+
+    ctx.textAlign = 'right';
+    ctx.fillStyle = rMeta.borderColor;
+    ctx.font = '900 30px system-ui, -apple-system, sans-serif';
+    ctx.fillText(mv.power, ix + iw - 24, my);
+
+    ctx.textAlign = 'left';
+    ctx.fillStyle = 'rgba(226, 232, 240, 0.90)';
+    ctx.font = '500 19px system-ui, -apple-system, sans-serif';
+    const d1 = mv.desc.slice(0, 26);
+    const d2 = mv.desc.slice(26, 52);
+    ctx.fillText(d1, ix + 24, my + 32);
+    if (d2) ctx.fillText(d2, ix + 24, my + 56);
+  });
+
+  // Weakness / Resistance / Bonus metallic strip
+  const stripY = iy + ih - 94;
+  drawRoundedRectPath(ctx, ix + 16, stripY, iw - 32, 30, 15);
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.12)';
+  ctx.fill();
+  ctx.textAlign = 'left';
+  ctx.fillStyle = '#E2E8F0';
+  ctx.font = 'bold 15px system-ui, -apple-system, sans-serif';
+  ctx.fillText(`弱點 ${tcg.weakness}   ｜   抗性 ${tcg.resistance}`, ix + 30, stripY + 20);
+  ctx.textAlign = 'right';
+  ctx.fillStyle = rMeta.borderColor;
+  ctx.fillText(tcg.bonusTag, ix + iw - 30, stripY + 20);
+
+  // Bottom collector rule box + card number (classic Pokémon ex footer!)
+  const footY = iy + ih - 52;
+  ctx.textAlign = 'left';
+  ctx.fillStyle = '#FFFFFF';
+  ctx.font = 'bold 15px system-ui, -apple-system, sans-serif';
+  ctx.fillText(`S1  ${tcg.cardNo}  ${rMeta.short} ${'★'.repeat(ownedInfo?.stars || 1)}`, ix + 18, footY + 14);
+  ctx.fillStyle = 'rgba(148, 163, 184, 0.9)';
+  ctx.font = '500 13px system-ui, -apple-system, sans-serif';
+  ctx.fillText(`Illus. CoinTime Studio · ARK`, ix + 18, footY + 34);
+
+  // Silver EX Rule Pill on bottom-right
+  drawRoundedRectPath(ctx, ix + iw - 314, footY - 4, 298, 42, 12);
+  ctx.fillStyle = 'rgba(248, 250, 252, 0.14)';
+  ctx.fill();
+  ctx.strokeStyle = rMeta.borderColor;
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+  ctx.textAlign = 'center';
+  ctx.fillStyle = '#F8FAFC';
+  ctx.font = 'bold 14px system-ui, -apple-system, sans-serif';
   ctx.fillText(
-    `COINTIME S1 · ${ownedInfo?.serial || 'S1-001'} · ${ownedInfo?.firstUnlockedAt || formatDateKey()}`,
-    ix + 24,
-    iy + ih - 18
+    `★ 星穹收藏 · ${ownedInfo?.serial || 'S1-001'} · ${ownedInfo?.firstUnlockedAt || formatDateKey()}`,
+    ix + iw - 165,
+    footY + 22
   );
+
   ctx.restore();
 }
 

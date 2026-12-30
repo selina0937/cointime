@@ -163,6 +163,7 @@ export function computeAchievements(state) {
   let hasBlackHoleHonest = false;
   let hasClearTable = false;
   let hasChillDay = false;
+  let hasSportDone = false;
   const completedSubjects = new Set();
 
   Object.values(state.days || {}).forEach((day) => {
@@ -186,6 +187,8 @@ export function computeAchievements(state) {
         }
       } else if (t.type === 'play') {
         dayPlayDone = true;
+      } else if (t.type === 'sport') {
+        hasSportDone = true;
       }
     });
 
@@ -203,6 +206,7 @@ export function computeAchievements(state) {
     { id: 'chill', icon: '🛡️', name: '放飛充電高手', desc: '善用放飛日盾牌安心休息', unlocked: hasChillDay },
     { id: 'honest', icon: '🌀', name: '直面黑洞者', desc: '誠實記錄過 1 次黑洞時間不逃避', unlocked: hasBlackHoleHonest },
     { id: 'all5', icon: '🎯', name: '五科全壘打', desc: '累積完成過國英數自社全部 5 科', unlocked: completedSubjects.size >= 5 },
+    { id: 'sport', icon: '🏀', name: '體能滿格王', desc: '完成過 1 次 🏃 運動金幣，身心同步充電', unlocked: hasSportDone },
     { id: 'vault', icon: '🔒', name: '樹洞守護者', desc: '在加密樹洞寫下第一篇心情', unlocked: hasMoodEntry }
   ];
 }
