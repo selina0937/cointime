@@ -133,7 +133,7 @@ export const SEASON1_HEROES = [
     accent2: '#EC4899',
     bgGrad: 'linear-gradient(145deg, #0D1628 0%, #172544 55%, #2D1533 100%)',
     studyImg: './assets/cards/study_05.webp',
-    studyReady: false,
+    studyReady: true,
     studyDesc: '桌上精雕機甲投射柔和藍色倒數全息光幕陪讀',
     clapQuote: '任務完美達標，粗心失誤率歸零！'
   },
@@ -147,7 +147,7 @@ export const SEASON1_HEROES = [
     accent2: '#10B981',
     bgGrad: 'linear-gradient(145deg, #1F1912 0%, #2C2214 55%, #12261F 100%)',
     studyImg: './assets/cards/study_06.webp',
-    studyReady: false,
+    studyReady: true,
     studyDesc: '水豚頭頂橘子看課本，小鱷魚戴眼鏡翻講義',
     clapQuote: '啪啪啪！穩穩寫完，大橘（吉）大利！'
   }
