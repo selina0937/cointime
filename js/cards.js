@@ -76,7 +76,7 @@ export const SEASON1_HEROES = [
     accent2: '#22D3EE',
     bgGrad: 'linear-gradient(145deg, #121024 0%, #1F1638 55%, #0D1E2D 100%)',
     studyImg: './assets/cards/study_01.webp',
-    studyReady: false,
+    studyReady: true,
     studyDesc: '戴著耳機在暗藍檯燈前低頭專心解數學',
     clapQuote: '漂亮！這波專注直接影（贏）麻了！'
   },
@@ -90,7 +90,7 @@ export const SEASON1_HEROES = [
     accent2: '#E879F9',
     bgGrad: 'linear-gradient(145deg, #101A2C 0%, #1C2744 55%, #2B1A3B 100%)',
     studyImg: './assets/cards/study_02.webp',
-    studyReady: false,
+    studyReady: true,
     studyDesc: '銀髮隨性綁起，在星光桌燈前寫精美筆記',
     clapQuote: '太神啦，這節奏根本璃（離）譜厲害！'
   },
@@ -104,7 +104,7 @@ export const SEASON1_HEROES = [
     accent2: '#FDBA74',
     bgGrad: 'linear-gradient(145deg, #1F1116 0%, #341620 55%, #1A1418 100%)',
     studyImg: './assets/cards/study_03.webp',
-    studyReady: false,
+    studyReady: true,
     studyDesc: '端正坐姿在和風木桌前翻閱課本配熱麥茶',
     clapQuote: '心無旁鶩，這回合進度直接起緋（飛）！'
   },
@@ -118,7 +118,7 @@ export const SEASON1_HEROES = [
     accent2: '#F59E0B',
     bgGrad: 'linear-gradient(145deg, #121B2B 0%, #1C2B42 55%, #272118 100%)',
     studyImg: './assets/cards/study_04.webp',
-    studyReady: false,
+    studyReady: true,
     studyDesc: '帥氣柴犬趴在書桌邊、嘴裡咬著鉛筆盯練習卷',
     clapQuote: '汪！給你拍拍手，全場最柴（才）華就是你！'
   },
@@ -250,7 +250,7 @@ export const SEASON1_CARDS = [
     fxType: 'aurora',
     fxColors: ['#38BDF8', '#F472B6', '#FDE047'],
     image: './assets/cards/s1_02_ssr.webp',
-    ready: false
+    ready: true
   },
 
   // 03. 緋月 AKANE
@@ -288,7 +288,7 @@ export const SEASON1_CARDS = [
     fxType: 'petal',
     fxColors: ['#F43F5E', '#FB923C', '#FEF08A'],
     image: './assets/cards/s1_03_sr.webp',
-    ready: false
+    ready: true
   },
   {
     id: 's1_03_ssr',
@@ -350,7 +350,7 @@ export const SEASON1_CARDS = [
     fxType: 'lightning',
     fxColors: ['#38BDF8', '#FDE047', '#C084FC'],
     image: './assets/cards/s1_04_ssr.webp',
-    ready: false
+    ready: true
   },
 
   // 05. 零號 ZERO
@@ -400,7 +400,7 @@ export const SEASON1_CARDS = [
     fxType: 'lightning',
     fxColors: ['#60A5FA', '#F472B6', '#FDE047'],
     image: './assets/cards/s1_05_ssr.webp',
-    ready: false
+    ready: true
   },
 
   // 06. 豚霸＆鱷王 CAPY & CROC
@@ -438,7 +438,7 @@ export const SEASON1_CARDS = [
     fxType: 'shockwave',
     fxColors: ['#F59E0B', '#EF4444', '#FDE047'],
     image: './assets/cards/s1_06_sr.webp',
-    ready: false
+    ready: true
   },
   {
     id: 's1_06_ssr',
@@ -450,7 +450,7 @@ export const SEASON1_CARDS = [
     fxType: 'shockwave',
     fxColors: ['#F59E0B', '#10B981', '#FDE047'],
     image: './assets/cards/s1_06_ssr.webp',
-    ready: false
+    ready: true
   }
 ];
 

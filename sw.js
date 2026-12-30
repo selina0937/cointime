@@ -1,4 +1,4 @@
-const CACHE_NAME = 'cointime-v14';
+const CACHE_NAME = 'cointime-v15';
 const ASSETS = [
   './',
   './index.html',
@@ -15,8 +15,18 @@ const ASSETS = [
   './js/app.js',
   './assets/cards/s1_01_ssr.webp',
   './assets/cards/s1_02_sr.webp',
+  './assets/cards/s1_02_ssr.webp',
+  './assets/cards/s1_03_sr.webp',
   './assets/cards/s1_04_r.webp',
-  './assets/cards/s1_05_sr.webp'
+  './assets/cards/s1_04_ssr.webp',
+  './assets/cards/s1_05_sr.webp',
+  './assets/cards/s1_05_ssr.webp',
+  './assets/cards/s1_06_sr.webp',
+  './assets/cards/s1_06_ssr.webp',
+  './assets/cards/study_01.webp',
+  './assets/cards/study_02.webp',
+  './assets/cards/study_03.webp',
+  './assets/cards/study_04.webp'
 ];
 
 self.addEventListener('install', (event) => {
