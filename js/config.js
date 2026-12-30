@@ -13,13 +13,22 @@ export const FIREBASE_CONFIG = {
   measurementId: "G-CGXQ4K2QKN"
 };
 
-export const APP_VERSION = 'v4.3.1';
+export const APP_VERSION = 'v4.3.4';
 export const APP_RELEASE_DATE = '2026-12-30';
 export const FEEDBACK_FORM_URL = 'https://forms.gle/1crAa3U2spGK8FBDA';
 export const COPYRIGHT_OWNER = 'ARK';
 export const COPYRIGHT_TEXT = '© 2026 CoinTime（金幣時間）· ARK. All rights reserved.';
 
 export const RELEASE_NOTES = [
+  {
+    version: 'v4.3.4',
+    date: '2026-12-30',
+    items: [
+      '專注計時器升級「方案 A 大幅書桌陪讀畫框」：已裝備陪讀夥伴時展開 220px Lo-Fi 書桌陪讀大圖（點圖跳出夥伴打氣話）＋ 超大清晰數位倒數鐘與即時流光進度條；達標拍拍手畫面同步放大至 200px！',
+      '未抽到第一位夥伴前維持俐落 240px 倒數圓環＋15 枚解鎖預告卡，不出現空框',
+      '今日頁段位卡夥伴頭像自 34px 升級為 56px 圓角精品肖像卡（未召喚顯示星穹盲盒徽章，已召喚點一下直開 3D 閃卡）'
+    ]
+  },
   {
     version: 'v4.3.1',
     date: '2026-12-30',

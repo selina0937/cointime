@@ -272,9 +272,14 @@ document.addEventListener('visibilitychange', () => {
 });
 
 const focusTimer = new FocusTimer({
-  onTick: (remaining) => {
+  onTick: (remaining, total) => {
     const clockEl = document.getElementById('live-timer-clock');
     if (clockEl) clockEl.textContent = formatClock(remaining);
+    const progEl = document.getElementById('live-timer-progress');
+    if (progEl && total > 0) {
+      const pct = Math.min(100, Math.max(0, Math.round(((total - remaining) / total) * 100)));
+      progEl.style.width = `${pct}%`;
+    }
   },
   onFinish: () => {
     handleTimerFinished();
@@ -668,10 +673,13 @@ function renderToday(main) {
     const prog = computeLevelProgress(totalEarned, appState.settings.rankTrack || 'slayer');
     const comp = getEquippedCompanion(appState);
     const compAvatarHtml = comp
-      ? `<button data-action="open-collection" data-tab="gallery" class="companion-mini-avatar ${comp.card.rarity === 'SSR' ? 'is-ssr' : ''}" title="陪讀夥伴：${esc(comp.card.name)}">
+      ? `<button data-action="open-collection-inspect" data-id="${esc(comp.card.id)}" class="companion-mini-avatar ${comp.card.rarity === 'SSR' ? 'is-ssr' : ''}" title="陪讀夥伴：${esc(comp.card.name)}（點我看 3D 閃卡）">
            <img src="${esc(comp.card.image)}" alt="${esc(comp.card.name)}" />
          </button>`
-      : `<button data-action="open-collection" data-tab="gacha" class="companion-mini-avatar" title="開啟星穹收藏館">✨</button>`;
+      : `<button data-action="open-collection" data-tab="gacha" class="companion-mini-avatar is-empty" title="開啟星穹收藏館召喚第一位夥伴">
+           <span style="font-size:1.35rem; line-height:1">🎁</span>
+           <span style="font-size:0.56rem; font-weight:800; letter-spacing:0.02em">待召喚</span>
+         </button>`;
     gameBanner = `
       <section class="card card-compact stack" style="gap:8px">
         <div class="row" style="gap:8px">
@@ -4773,29 +4781,11 @@ function renderTimerOverlay() {
   const comp = getEquippedCompanion(appState);
   const compHero = comp ? comp.hero : null;
   const studyImgSrc = compHero && compHero.studyReady ? compHero.studyImg : comp?.card?.image || '';
-
-  const companionStudyCardHtml =
-    appState.settings.style === 'game'
-      ? `
-        <div class="timer-companion-card">
-          <div class="timer-companion-thumb">
-            ${
-              studyImgSrc
-                ? `<img src="${esc(studyImgSrc)}" alt="${esc(compHero.name)}" />`
-                : `<span style="font-size:1.65rem">${compHero ? compHero.icon : '📖'}</span>`
-            }
-          </div>
-          <div style="min-width:0; flex:1">
-            <div class="text-xs font-bold" style="color:var(--study)">
-              📖 ${compHero ? `${esc(compHero.name)} 正在書桌旁陪你念書...` : '專注認證倒數中（跑完享雙倍存摺幣！）'}
-            </div>
-            <div class="text-xs muted" style="margin-top:2px; line-height:1.45">
-              ${compHero ? esc(compHero.studyDesc) : '收藏角色並設為陪讀夥伴後，他會在這裡陪你一起念書並在達標時拍拍手！'}
-            </div>
-          </div>
-        </div>
-      `
-      : '';
+  const useLargePoster = appState.settings.style === 'game' && Boolean(compHero && studyImgSrc);
+  const progressPct =
+    focusTimer.totalSeconds > 0
+      ? Math.min(100, Math.max(0, Math.round(((focusTimer.totalSeconds - focusTimer.remainingSeconds) / focusTimer.totalSeconds) * 100)))
+      : 0;
 
   if (activeTimerFinishedHalf) {
     root.innerHTML = `
@@ -4822,6 +4812,54 @@ function renderTimerOverlay() {
   }
 
   const keepAwake = appState.settings.keepScreenAwake !== false;
+  const centerStageHtml = useLargePoster
+    ? `
+      <div class="stack" style="align-items:center; gap:12px; width:100%; max-width:380px">
+        <button data-action="timer-tap-companion" class="timer-study-frame" style="border-color:${colorVar}" title="點一下看夥伴打氣話">
+          <img src="${esc(studyImgSrc)}" alt="${esc(compHero.name)} 書桌陪讀" />
+          <div id="timer-cheer-bubble" class="timer-cheer-bubble">${esc(comp.card.quote)}</div>
+        </button>
+        <div class="row-wrap" style="justify-content:center; gap:6px">
+          <span class="pill pill-subtle" style="padding:4px 10px; font-size:0.74rem; color:${colorVar}">
+            📖 ${esc(compHero.name)} 陪讀中・點圖打氣
+          </span>
+        </div>
+        <div id="live-timer-clock" class="timer-digital-clock">${formatClock(focusTimer.remainingSeconds)}</div>
+        <div class="timer-progress-track">
+          <div id="live-timer-progress" class="timer-progress-fill" style="width:${progressPct}%; background:${colorVar}"></div>
+        </div>
+        <div style="padding:0 8px">
+          <div class="text-sm font-bold">${esc(getTaskLabel(task))} · ${esc(task.title)}</div>
+          <div class="text-xs muted" style="margin-top:3px">完整跑完即蓋上「⚡ 專注認證章」並解鎖夥伴拍拍手加碼！</div>
+        </div>
+      </div>
+    `
+    : `
+      <div class="stack" style="align-items:center; gap:14px; max-width:390px">
+        <div class="timer-ring" style="border-color:${colorVar}">
+          <span class="text-xs font-bold" style="color:${colorVar}">${esc(getTaskLabel(task))}</span>
+          <div id="live-timer-clock" class="timer-clock">${formatClock(focusTimer.remainingSeconds)}</div>
+          <span class="text-xs muted">${task.coins === 0.5 ? '0.5 枚暖身金幣' : `${task.coins} 枚完整金幣`}</span>
+        </div>
+        <div>
+          <div class="text-base font-bold">${esc(task.title)}</div>
+          <div class="text-xs muted" style="margin-top:4px">完整跑完倒數即可蓋上「⚡ 專注認證章」並解鎖夥伴拍拍手加碼！</div>
+        </div>
+        ${
+          appState.settings.style === 'game'
+            ? `
+              <div class="timer-companion-card">
+                <span style="font-size:1.5rem">🎁</span>
+                <div class="text-xs muted" style="line-height:1.45">
+                  存滿 <strong style="color:var(--study)">15 枚</strong> 在「星穹收藏館」抽中第一位夥伴後，這裡就會變身 <strong>220px 大幅書桌陪讀畫框</strong> 陪你一起念書！
+                </div>
+              </div>
+            `
+            : ''
+        }
+      </div>
+    `;
+
   root.innerHTML = `
     <div class="row" style="width:100%; max-width:440px; gap:6px">
       <button data-action="timer-toggle-wakelock" class="pill pill-subtle" style="${keepAwake ? 'border-color:var(--study); color:var(--study)' : ''}" title="切換倒數時手機是否保持螢幕常亮">
@@ -4831,18 +4869,7 @@ function renderTimerOverlay() {
       <button data-action="timer-close" class="pill pill-subtle">返回</button>
     </div>
 
-    <div class="stack" style="align-items:center; gap:14px; max-width:390px">
-      ${companionStudyCardHtml}
-      <div class="timer-ring" style="border-color:${colorVar}">
-        <span class="text-xs font-bold" style="color:${colorVar}">${esc(getTaskLabel(task))}</span>
-        <div id="live-timer-clock" class="timer-clock">${formatClock(focusTimer.remainingSeconds)}</div>
-        <span class="text-xs muted">${task.coins === 0.5 ? '0.5 枚暖身金幣' : `${task.coins} 枚完整金幣`}</span>
-      </div>
-      <div>
-        <div class="text-base font-bold">${esc(task.title)}</div>
-        <div class="text-xs muted" style="margin-top:4px">完整跑完倒數即可蓋上「⚡ 專注認證章」並解鎖夥伴拍拍手加碼！</div>
-      </div>
-    </div>
+    ${centerStageHtml}
 
     <div class="stack" style="width:100%; max-width:390px">
       <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px">
@@ -5440,6 +5467,20 @@ document.addEventListener('click', async (e) => {
     case 'open-collection':
       openCollectionModal(btn.dataset.tab || 'gacha');
       break;
+
+    case 'open-collection-inspect':
+      openCollectionModal('gallery', btn.dataset.id);
+      break;
+
+    case 'timer-tap-companion': {
+      const bubble = document.getElementById('timer-cheer-bubble');
+      if (bubble) {
+        bubble.classList.add('show');
+        clearTimeout(bubble._hideT);
+        bubble._hideT = setTimeout(() => bubble.classList.remove('show'), 2800);
+      }
+      break;
+    }
 
     case 'col-set-tab':
       collectionTab = btn.dataset.tab || 'gacha';

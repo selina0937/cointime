@@ -1555,19 +1555,33 @@ button {
   color: var(--study-ink);
 }
 
-/* ---------- v4.2 Companion Avatar & Dual-Track Passbook Pill ---------- */
+/* ---------- v4.3.4 Companion 56px Rounded Portrait & Dual-Track Passbook Pill ---------- */
 .companion-mini-avatar {
-  width: 34px;
-  height: 34px;
-  border-radius: 50%;
+  width: 56px;
+  height: 56px;
+  border-radius: 14px;
   overflow: hidden;
   border: 2px solid var(--study);
   background-color: var(--bg);
   display: inline-flex;
+  flex-direction: column;
   align-items: center;
   justify-content: center;
+  gap: 1px;
   flex-shrink: 0;
   position: relative;
+  touch-action: manipulation;
+  transition: transform 140ms ease;
+}
+
+.companion-mini-avatar:active {
+  transform: scale(0.95);
+}
+
+.companion-mini-avatar.is-empty {
+  background: linear-gradient(145deg, #1E1B4B 0%, #4C1D95 62%, #B45309 100%);
+  border-color: color-mix(in srgb, var(--study) 75%, #FFFFFF);
+  color: #F8FAFC;
 }
 
 .companion-mini-avatar img {
@@ -1580,7 +1594,7 @@ button {
 
 .companion-mini-avatar.is-ssr {
   border-color: #F59E0B;
-  box-shadow: 0 0 0 2px rgba(245, 158, 11, 0.28), 0 0 12px rgba(245, 158, 11, 0.55);
+  box-shadow: 0 0 0 2px rgba(245, 158, 11, 0.28), 0 0 14px rgba(245, 158, 11, 0.55);
 }
 
 .passbook-pill {
@@ -1928,53 +1942,106 @@ button {
   border-color: var(--study);
 }
 
-/* ---------- Focus Timer Companion Study Card & Clap Celebration ---------- */
-.timer-companion-card {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 10px 14px;
-  border-radius: 16px;
-  background-color: var(--card);
-  border: 1.5px solid color-mix(in srgb, var(--study) 45%, var(--border));
-  width: 100%;
-  max-width: 380px;
-  text-align: left;
-}
-
-.timer-companion-thumb {
-  width: 56px;
-  height: 56px;
-  border-radius: 14px;
+/* ---------- v4.3.4 Plan A: Large 220px Lo-Fi Study Poster Frame & Digital Clock ---------- */
+.timer-study-frame {
+  position: relative;
+  width: min(220px, 58vw);
+  aspect-ratio: 1 / 1;
+  border-radius: 24px;
   overflow: hidden;
-  border: 2px solid var(--study);
-  background-color: var(--bg);
-  flex-shrink: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  animation: softBreath 3.2s ease-in-out infinite;
+  border: 3px solid var(--study);
+  background-color: var(--card);
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.34);
+  animation: softBreath 3.4s ease-in-out infinite;
+  cursor: pointer;
+  touch-action: manipulation;
+  padding: 0;
 }
 
-.timer-companion-thumb img {
+.timer-study-frame img {
   width: 100%;
   height: 100%;
   object-fit: cover;
-  object-position: center top;
+  object-position: center;
+  display: block;
+}
+
+.timer-cheer-bubble {
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  bottom: 8px;
+  padding: 7px 10px;
+  border-radius: 12px;
+  background: rgba(9, 13, 22, 0.88);
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  color: #F8FAFC;
+  font-size: 0.76rem;
+  font-weight: 700;
+  line-height: 1.4;
+  text-align: center;
+  opacity: 0;
+  transform: translateY(6px);
+  pointer-events: none;
+  transition: opacity 180ms ease, transform 180ms ease;
+}
+
+.timer-cheer-bubble.show {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+.timer-digital-clock {
+  font-family: var(--font-mono);
+  font-size: 3.1rem;
+  font-weight: 900;
+  letter-spacing: 0.04em;
+  line-height: 1.05;
+  color: var(--text);
+}
+
+.timer-progress-track {
+  width: 100%;
+  max-width: 280px;
+  height: 9px;
+  border-radius: 999px;
+  background-color: var(--subtle);
+  overflow: hidden;
+  border: 1px solid var(--border);
+}
+
+.timer-progress-fill {
+  height: 100%;
+  border-radius: 999px;
+  background-color: var(--study);
+  transition: width 280ms linear;
+}
+
+.timer-companion-card {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 12px;
+  border-radius: 14px;
+  background-color: var(--card);
+  border: 1px solid color-mix(in srgb, var(--study) 40%, var(--border));
+  width: 100%;
+  max-width: 360px;
+  text-align: left;
 }
 
 @keyframes softBreath {
-  0%, 100% { transform: scale(1); box-shadow: 0 0 0 0 rgba(229, 174, 68, 0.25); }
-  50% { transform: scale(1.03); box-shadow: 0 0 0 6px rgba(229, 174, 68, 0); }
+  0%, 100% { transform: scale(1); box-shadow: 0 12px 30px rgba(0, 0, 0, 0.3), 0 0 0 0 rgba(229, 174, 68, 0.25); }
+  50% { transform: scale(1.015); box-shadow: 0 16px 36px rgba(0, 0, 0, 0.36), 0 0 0 7px rgba(229, 174, 68, 0); }
 }
 
 .timer-clap-avatar {
-  width: 112px;
-  height: 112px;
-  border-radius: 26px;
+  width: min(200px, 54vw);
+  aspect-ratio: 1 / 1;
+  border-radius: 28px;
   overflow: hidden;
   border: 3px solid var(--study);
-  box-shadow: 0 12px 32px rgba(245, 158, 11, 0.4);
+  box-shadow: 0 14px 36px rgba(245, 158, 11, 0.42);
   display: flex;
   align-items: center;
   justify-content: center;

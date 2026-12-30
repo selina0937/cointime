@@ -1,4 +1,4 @@
-const CACHE_NAME = 'cointime-v19';
+const CACHE_NAME = 'cointime-v20';
 const ASSETS = [
   './',
   './index.html',
