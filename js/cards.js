@@ -165,7 +165,7 @@ export const SEASON1_CARDS = [
     fxType: 'spark',
     fxColors: ['#C084FC', '#E2E8F0'],
     image: './assets/cards/s1_01_n.webp',
-    ready: false
+    ready: true
   },
   {
     id: 's1_01_r',
@@ -215,7 +215,7 @@ export const SEASON1_CARDS = [
     fxType: 'spark',
     fxColors: ['#BAE6FD', '#F8FAFC'],
     image: './assets/cards/s1_02_n.webp',
-    ready: false
+    ready: true
   },
   {
     id: 's1_02_r',
@@ -265,7 +265,7 @@ export const SEASON1_CARDS = [
     fxType: 'petal',
     fxColors: ['#FDA4AF', '#FECDD3'],
     image: './assets/cards/s1_03_n.webp',
-    ready: false
+    ready: true
   },
   {
     id: 's1_03_r',
@@ -301,7 +301,7 @@ export const SEASON1_CARDS = [
     fxType: 'petal',
     fxColors: ['#E11D48', '#F59E0B', '#FDE047'],
     image: './assets/cards/s1_03_ssr.webp',
-    ready: false
+    ready: true
   },
 
   // 04. 蒼牙 SOGA
@@ -315,7 +315,7 @@ export const SEASON1_CARDS = [
     fxType: 'spark',
     fxColors: ['#FBBF24', '#93C5FD'],
     image: './assets/cards/s1_04_n.webp',
-    ready: false
+    ready: true
   },
   {
     id: 's1_04_r',
@@ -365,7 +365,7 @@ export const SEASON1_CARDS = [
     fxType: 'spark',
     fxColors: ['#60A5FA', '#E2E8F0'],
     image: './assets/cards/s1_05_n.webp',
-    ready: false
+    ready: true
   },
   {
     id: 's1_05_r',
@@ -415,7 +415,7 @@ export const SEASON1_CARDS = [
     fxType: 'spark',
     fxColors: ['#FBBF24', '#34D399'],
     image: './assets/cards/s1_06_n.webp',
-    ready: false
+    ready: true
   },
   {
     id: 's1_06_r',
@@ -427,7 +427,7 @@ export const SEASON1_CARDS = [
     fxType: 'spark',
     fxColors: ['#FDE047', '#10B981'],
     image: './assets/cards/s1_06_r.webp',
-    ready: false
+    ready: true
   },
   {
     id: 's1_06_sr',

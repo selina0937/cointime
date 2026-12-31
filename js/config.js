@@ -13,13 +13,21 @@ export const FIREBASE_CONFIG = {
   measurementId: "G-CGXQ4K2QKN"
 };
 
-export const APP_VERSION = 'v4.3.4';
-export const APP_RELEASE_DATE = '2026-12-30';
+export const APP_VERSION = 'v4.4';
+export const APP_RELEASE_DATE = '2026-12-31';
 export const FEEDBACK_FORM_URL = 'https://forms.gle/1crAa3U2spGK8FBDA';
 export const COPYRIGHT_OWNER = 'ARK';
 export const COPYRIGHT_TEXT = '© 2026 CoinTime（金幣時間）· ARK. All rights reserved.';
 
 export const RELEASE_NOTES = [
+  {
+    version: 'v4.4',
+    date: '2026-12-31',
+    items: [
+      '🏆 Season 1《星穹覺醒錄》30 / 30 原創美術正式 100% 滿貫完工！補齊壓軸最後 8 張高階實圖：03 緋月 SSR（月蝕劍聖・紅蓮天舞）、06 豚霸＆鱷王 R（墨鏡黑衣特務），以及全部 6 位主角之日常便裝 N 精品收藏模型',
+      '星穹收藏館 24 格展示櫃全數亮燈解禁（6×N ＋ 6×R ＋ 6×SR ＋ 6×SSR）＋ 全部 6 位主角 220px 書桌陪讀圖 100% 齊全，盲盒召喚與直購商店全面開放！'
+    ]
+  },
   {
     version: 'v4.3.4',
     date: '2026-12-30',
